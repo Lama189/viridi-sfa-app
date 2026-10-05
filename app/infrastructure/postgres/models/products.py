@@ -36,6 +36,13 @@ class Product(BaseModel):
         nullable=False,
     )
 
+    sku: Mapped[str | None] = mapped_column(
+        String(64),
+        unique=True,
+        index=True,
+        nullable=True,
+    )
+
     price: Mapped[Decimal] = mapped_column(
         Numeric(15, 2),
         nullable=False,

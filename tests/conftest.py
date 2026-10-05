@@ -43,6 +43,7 @@ class _TestProduct(_TestBase):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String(150), nullable=False)
+    sku: Mapped[str | None] = mapped_column(String(64), nullable=True)
     price: Mapped[Decimal] = mapped_column(Numeric(15, 2), nullable=False)
     photo_id: Mapped[UUID | None] = mapped_column(nullable=True)
     volume: Mapped[Decimal] = mapped_column(

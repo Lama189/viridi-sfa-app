@@ -14,6 +14,14 @@ class IProductRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def get_by_sku(self, sku: str) -> Product | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def list_by_skus(self, skus: list[str]) -> list[Product]:
+        raise NotImplementedError
+
+    @abstractmethod
     async def exists_by(self, **kwargs) -> bool:
         raise NotImplementedError
 

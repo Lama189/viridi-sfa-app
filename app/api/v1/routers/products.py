@@ -28,6 +28,7 @@ async def create_product(
     try:
         app_dto = ProductCreateDTO(
             name=dto.name,
+            sku=dto.sku,
             price=dto.price,
             category_id=dto.category_id,
             photo_id=dto.photo_id,
@@ -82,6 +83,7 @@ async def update_product(
     try:
         app_dto = ProductUpdateDTO(
             name=dto.name,
+            sku=dto.sku,
             price=dto.price,
             category_id=dto.category_id,
             photo_id=dto.photo_id,

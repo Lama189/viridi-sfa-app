@@ -21,8 +21,12 @@ class ProductsService:
         if await self._uow.products.exists_by(name=dto.name):
             raise ValueError(f"A product named '{dto.name}' already exists")
 
+        if dto.sku and await self._uow.products.exists_by(sku=dto.sku):
+            raise ValueError(f"A product with SKU '{dto.sku}' already exists")
+
         product = Product(
             name=dto.name,
+            sku=dto.sku,
             price=dto.price,
             category_id=dto.category_id,
             photo_id=dto.photo_id,
@@ -38,6 +42,9 @@ class ProductsService:
 
     async def get_by_id(self, product_id: UUID) -> Product | None:
         return await self._uow.products.get_by_id(product_id)
+
+    async def get_by_sku(self, sku: str) -> Product | None:
+        return await self._uow.products.get_by_sku(sku)
 
     async def get_all_products(self, only_active: bool = True) -> list[Product]:
         return await self._uow.products.list_all(only_active)
@@ -57,6 +64,12 @@ class ProductsService:
 
         if dto.name is not None:
             product.name = dto.name
+        if dto.sku is not None:
+            if dto.sku:
+                existing = await self._uow.products.get_by_sku(dto.sku)
+                if existing and existing.id != product_id:
+                    raise ValueError(f"A product with SKU '{dto.sku}' already exists")
+            product.sku = dto.sku
         if dto.price is not None:
             product.price = dto.price
         if dto.photo_id is not None:

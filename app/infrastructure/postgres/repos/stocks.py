@@ -117,6 +117,7 @@ class PostgresStocksRepository(IStockRepository):
             product_dto = ProductWithStockDTO(
                 id=stock.product.id,
                 name=stock.product.name,
+                sku=getattr(stock.product, "sku", None),
                 price=stock.product.price,
                 volume=stock.product.volume,
                 weight=stock.product.weight,

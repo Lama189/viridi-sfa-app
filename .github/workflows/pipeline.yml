@@ -125,7 +125,9 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           script: |
             cd /var/www/viridi-sfa-app
-            docker compose pull web
-            docker compose up -d --force-recreate --no-deps web
+            docker compose pull migrations web telegram-bot outbox-worker route-scheduler-worker
+            docker compose run --rm migrations
+            docker compose up -d --force-recreate --no-deps web telegram-bot outbox-worker route-scheduler-worker
             docker compose restart nginx
             docker image prune -f
+

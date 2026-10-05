@@ -10,6 +10,7 @@ class ProductCreateDTO:
     name: str
     price: Decimal
     category_id: UUID
+    sku: str | None = None
     photo_id: UUID | None = None
     volume: Decimal = Decimal("0.000")
     weight: Decimal = Decimal("0.000")
@@ -19,6 +20,7 @@ class ProductCreateDTO:
 @dataclass(slots=True, frozen=True)
 class ProductUpdateDTO:
     name: str | None = None
+    sku: str | None = None
     price: Decimal | None = None
     category_id: UUID | None = None
     photo_id: UUID | None = None
@@ -34,6 +36,7 @@ class ProductDTO:
     name: str
     price: Decimal
     category_id: UUID
+    sku: str | None = None
     photo_id: UUID | None = None
     volume: Decimal = Decimal("0.000")
     weight: Decimal = Decimal("0.000")

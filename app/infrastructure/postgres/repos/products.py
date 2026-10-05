@@ -29,6 +29,26 @@ class PostgresProductsRepository(IProductRepository):
 
         return self._to_domain(model)
 
+    async def get_by_sku(self, sku: str) -> Product | None:
+        result = await self._session.execute(
+            select(ProductModel).where(ProductModel.sku == sku)
+        )
+
+        model = result.scalar_one_or_none()
+        if model is None:
+            return None
+
+        return self._to_domain(model)
+
+    async def list_by_skus(self, skus: list[str]) -> list[Product]:
+        if not skus:
+            return []
+
+        stmt = select(ProductModel).where(ProductModel.sku.in_(skus))
+        result = (await self._session.execute(stmt)).scalars().all()
+
+        return [self._to_domain(model) for model in result]
+
     async def exists_by(self, **kwargs) -> bool:
         stmt = select(select(ProductModel).filter_by(**kwargs).exists())
         result = await self._session.execute(stmt)
@@ -58,6 +78,7 @@ class PostgresProductsRepository(IProductRepository):
             .values(
                 category_id=product.category_id,
                 name=product.name,
+                sku=product.sku,
                 price=product.price,
                 photo_id=product.photo_id,
                 volume=product.volume,
@@ -79,6 +100,7 @@ class PostgresProductsRepository(IProductRepository):
             id=model.id,
             category_id=model.category_id,
             name=model.name,
+            sku=model.sku,
             price=model.price,
             photo_id=model.photo_id,
             volume=model.volume,
@@ -92,6 +114,7 @@ class PostgresProductsRepository(IProductRepository):
             id=product.id,
             category_id=product.category_id,
             name=product.name,
+            sku=product.sku,
             price=product.price,
             photo_id=product.photo_id,
             volume=product.volume,

@@ -193,3 +193,33 @@ async def test_delete(
 
     found = await product_repo.get_by_id(p.id)
     assert found is None
+
+
+@pytest.mark.asyncio
+async def test_get_by_sku_and_list_by_skus(
+    session: AsyncSession,
+    category_repo: PostgresCategoriesRepository,
+    product_repo: PostgresProductsRepository,
+):
+    c = Category(name="Cat")
+    await category_repo.add(c)
+    await session.flush()
+
+    p1 = Product(category_id=c.id, name="Item 1", sku="SKU-001", price=Decimal("15.00"))
+    p2 = Product(category_id=c.id, name="Item 2", sku="SKU-002", price=Decimal("25.00"))
+    await product_repo.add(p1)
+    await product_repo.add(p2)
+    await session.commit()
+
+    by_sku = await product_repo.get_by_sku("SKU-001")
+    assert by_sku is not None
+    assert by_sku.id == p1.id
+    assert by_sku.sku == "SKU-001"
+
+    non_existent = await product_repo.get_by_sku("NON-EXISTENT")
+    assert non_existent is None
+
+    batch = await product_repo.list_by_skus(["SKU-001", "SKU-002", "UNKNOWN"])
+    assert len(batch) == 2
+    skus = {x.sku for x in batch}
+    assert skus == {"SKU-001", "SKU-002"}

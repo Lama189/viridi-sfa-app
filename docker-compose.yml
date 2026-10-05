@@ -157,7 +157,7 @@ services:
   route-scheduler-worker:
     image: ghcr.io/lama189/viridi-sfa-app:latest
     container_name: viridi_route_scheduler_worker
-    command: python -m app.workers.route_scheduler.runner
+    command: python -m app.workers.route_scheluder.runner
     environment:
       DATABASE_URL: postgresql+asyncpg://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}
       TZ: Asia/Tashkent

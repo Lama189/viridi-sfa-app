@@ -3,7 +3,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.dependencies import get_b2c_service, verify_b2c_api_key
-
 from app.api.v1.schemas.b2c import (
     B2CProductStockItem,
     B2CRetailPointItem,
@@ -19,6 +18,7 @@ from app.application.dto.b2c import (
 )
 from app.application.interfaces.services.b2c import IB2CService
 from app.core.exceptions import (
+    B2CInsufficientStockError,
     InsufficientStockError,
     ProductNotFoundError,
     WarehouseInactiveError,
@@ -91,6 +91,18 @@ async def reserve_stocks(
             message=result.message,
             reference_id=result.reference_id,
             warehouse_id=result.warehouse_id,
+        )
+    except B2CInsufficientStockError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "insufficient_stock",
+                "message": e.message,
+                "sku": e.sku,
+                "requested": e.requested,
+                "available": e.available,
+                "items": e.items,
+            },
         )
     except InsufficientStockError as e:
         raise HTTPException(

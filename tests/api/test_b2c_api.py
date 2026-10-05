@@ -256,6 +256,12 @@ async def test_b2c_reserve_stocks_insufficient(
     assert resp.status_code == 409
     data = resp.json()
     assert data["detail"]["error"] == "insufficient_stock"
+    assert data["detail"]["sku"] == "SKU-01"
+    assert data["detail"]["requested"] == 5
+    assert data["detail"]["available"] == 1
+    assert data["detail"]["items"] == [
+        {"sku": "SKU-01", "requested": 5, "available": 1}
+    ]
     mock_uow.rollback.assert_called_once()
 
 

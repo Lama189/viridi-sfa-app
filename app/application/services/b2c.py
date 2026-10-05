@@ -1,3 +1,5 @@
+import re
+from typing import Any
 from uuid import UUID
 
 from app.application.dto.b2c import (
@@ -13,7 +15,10 @@ from app.application.interfaces.services.b2c import IB2CService
 from app.application.interfaces.services.stocks import IStockService
 from app.application.interfaces.uow import IUnitOfWork
 from app.core.exceptions import (
+    B2CInsufficientStockError,
+    InsufficientStockError,
     ProductNotFoundError,
+    StockNotFoundError,
     WarehouseInactiveError,
     WarehouseNotFoundError,
 )
@@ -120,6 +125,80 @@ class B2CService(IB2CService):
         try:
             await self._stocks.reserve_stocks_batch(operation_dto)
             await self._uow.commit()
+        except (InsufficientStockError, StockNotFoundError) as exc:
+            await self._uow.rollback()
+
+            product_ids = [sku_to_product[item.sku].id for item in dto.items]
+            try:
+                stocks = await self._uow.stocks.list_by_warehouse_and_products(
+                    warehouse_id=dto.warehouse_id,
+                    product_ids=product_ids,
+                )
+                if not isinstance(stocks, list):
+                    stocks = []
+            except RuntimeError, ValueError, TypeError:
+                stocks = []
+
+            stocks_map = {s.product_id: s for s in stocks}
+            insufficient_items: list[dict[str, Any]] = []
+
+            for item in dto.items:
+                product = sku_to_product.get(item.sku)
+                if not product:
+                    continue
+                stock = stocks_map.get(product.id)
+                if stock is not None:
+                    available = max(0, stock.quantity - stock.reserved_quantity)
+                else:
+                    match = re.search(r"available=(\d+)", str(exc))
+                    available = int(match.group(1)) if match else 0
+
+                if available < item.quantity:
+                    insufficient_items.append(
+                        {
+                            "sku": item.sku,
+                            "requested": item.quantity,
+                            "available": available,
+                        }
+                    )
+
+            if not insufficient_items and dto.items:
+                match = re.search(r"available=(\d+),\s*required=(\d+)", str(exc))
+                if match:
+                    avail_val = int(match.group(1))
+                    req_val = int(match.group(2))
+                else:
+                    avail_val = 0
+                    req_val = dto.items[0].quantity
+
+                insufficient_items.append(
+                    {
+                        "sku": dto.items[0].sku,
+                        "requested": req_val,
+                        "available": avail_val,
+                    }
+                )
+
+            first = (
+                insufficient_items[0]
+                if insufficient_items
+                else {
+                    "sku": dto.items[0].sku if dto.items else "unknown",
+                    "requested": dto.items[0].quantity if dto.items else 0,
+                    "available": 0,
+                }
+            )
+
+            raise B2CInsufficientStockError(
+                message=(
+                    f"Insufficient stock for SKU '{first['sku']}': "
+                    f"requested {first['requested']}, available {first['available']}"
+                ),
+                sku=first["sku"],
+                requested=first["requested"],
+                available=first["available"],
+                items=insufficient_items,
+            ) from exc
         except Exception:
             await self._uow.rollback()
             raise

@@ -67,3 +67,21 @@ class B2CRetailPointItem(BaseModel):
     longitude: Decimal | None = None
 
     model_config = {"from_attributes": True}
+
+
+class B2CInsufficientStockItem(BaseModel):
+    sku: str = Field(description="Уникальный артикул товара")
+    requested: int = Field(description="Запрошенное количество")
+    available: int = Field(description="Фактически доступный остаток на складе")
+
+
+class B2CInsufficientStockDetail(BaseModel):
+    error: str = Field(default="insufficient_stock", description="Код ошибки")
+    message: str = Field(description="Человекочитаемое описание")
+    sku: str = Field(description="Артикул проблемного товара")
+    requested: int = Field(description="Запрошенное количество")
+    available: int = Field(description="Доступное количество")
+    items: list[B2CInsufficientStockItem] = Field(
+        default_factory=list,
+        description="Полный список позиций корзины, по которым не хватило остатка",
+    )

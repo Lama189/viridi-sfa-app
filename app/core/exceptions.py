@@ -1,3 +1,6 @@
+from typing import Any
+
+
 class DomainError(Exception):
     pass
 
@@ -110,6 +113,23 @@ class StockAlreadyExistsError(DomainError):
 
 class InsufficientStockError(DomainError):
     pass
+
+
+class B2CInsufficientStockError(InsufficientStockError):
+    def __init__(
+        self,
+        message: str,
+        sku: str | None = None,
+        requested: int | None = None,
+        available: int | None = None,
+        items: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.sku = sku
+        self.requested = requested
+        self.available = available
+        self.items = items or []
 
 
 class InsufficientReservedStockError(DomainError):

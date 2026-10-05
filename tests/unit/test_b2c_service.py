@@ -258,11 +258,52 @@ class TestB2CServiceReserveStocks:
             items=[B2CStockItemDTO(sku="SKU-1", quantity=100)],
         )
 
-        with pytest.raises(InsufficientStockError):
+        with pytest.raises(InsufficientStockError) as exc_info:
             await service.reserve_stocks(dto)
 
+        assert exc_info.value.sku == "SKU-1"
+        assert exc_info.value.requested == 100
         mock_uow.rollback.assert_awaited_once()
         mock_uow.commit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_reserve_stocks_insufficient_stock_rich_details(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
+        mock_uow.stock_transactions.list_by_reference.return_value = []
+
+        p1 = _product(sku="SKU-1")
+        mock_uow.products.list_by_skus.return_value = [p1]
+
+        # Stock has 10 total, 2 reserved -> 8 available
+        stock_p1 = Stock(
+            warehouse_id=wid, product_id=p1.id, quantity=10, reserved_quantity=2
+        )
+        mock_uow.stocks.list_by_warehouse_and_products.return_value = [stock_p1]
+
+        mock_stocks_service.reserve_stocks_batch.side_effect = InsufficientStockError(
+            "Insufficient stock"
+        )
+
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-1", quantity=15)],
+        )
+
+        with pytest.raises(InsufficientStockError) as exc_info:
+            await service.reserve_stocks(dto)
+
+        assert exc_info.value.sku == "SKU-1"
+        assert exc_info.value.requested == 15
+        assert exc_info.value.available == 8
+        assert exc_info.value.items == [
+            {"sku": "SKU-1", "requested": 15, "available": 8}
+        ]
+        mock_uow.rollback.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------

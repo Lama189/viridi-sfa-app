@@ -13,6 +13,7 @@ from app.api.middlewares import (
     SecurityHeadersMiddleWare,
     TimingMiddleWare,
 )
+from app.api.v1.routers.b2c import router as b2c_router
 from app.api.v1.routers.categories import router as categories_router
 from app.api.v1.routers.clients import router as clients_router
 from app.api.v1.routers.dashboard import router as dashboard_router
@@ -54,6 +55,7 @@ def create_app() -> FastAPI:
     custum_rules = [
         ("/api/v1/employees/login", 5, 60),
         ("/api/v1/visit-plans/generate-routes", 2, 60),
+        ("/api/v1/b2c", 1500, 60),
     ]
 
     app.add_middleware(
@@ -107,6 +109,7 @@ def create_app() -> FastAPI:
     app.include_router(visit_plans_router)
     app.include_router(notifications_router)
     app.include_router(dashboard_router)
+    app.include_router(b2c_router)
 
     return app
 

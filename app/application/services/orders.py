@@ -770,6 +770,4 @@ class OrdersService:
             if not is_member:
                 raise PermissionError("Not your order")
         employee_id = user.id if isinstance(user, AuthenticatedEmployee) else None
-        return await self.deliver(
-            order_id, employee_id=employee_id, visit_id=visit_id
-        )
+        return await self.deliver(order_id, employee_id=employee_id, visit_id=visit_id)

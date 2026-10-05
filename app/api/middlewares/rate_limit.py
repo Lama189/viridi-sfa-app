@@ -75,6 +75,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
     def _resolve_client_identifier(self, request: Request) -> str:
+        api_key = request.headers.get("X-API-Key")
+        if api_key:
+            return f"api_key:{api_key[:12]}"
+
         forwarded_for = request.headers.get("X-Forwarded-For") or request.headers.get(
             "X-Forwarder-For"
         )

@@ -81,8 +81,6 @@ async def list_employees(
     return await service.list_employees(**filters)
 
 
-
-
 @router.post(
     path="/login",
     status_code=status.HTTP_200_OK,

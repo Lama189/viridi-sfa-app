@@ -277,4 +277,3 @@ async def test_create_stock_forbidden_for_agent(client, mock_stocks_service):
     )
     assert resp.status_code == 403
     mock_stocks_service.create_stock.assert_not_called()
-

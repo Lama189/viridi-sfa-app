@@ -76,6 +76,6 @@ class NotificationsService(INotificationsService):
 
         if employee_id is not None and notification.employee_id != employee_id:
             raise PermissionError("Not authorized to access this notification")
-        
+
         await self._uow.notifications.delete(notification.id)
         await self._uow.commit()

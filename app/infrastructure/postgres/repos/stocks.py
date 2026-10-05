@@ -84,6 +84,19 @@ class PostgresStocksRepository(IStockRepository):
 
         return [self._to_domain(m) for m in result.scalars().all()]
 
+    async def list_by_warehouse_and_products(
+        self, warehouse_id: UUID, product_ids: list[UUID]
+    ) -> list[Stock]:
+        if not product_ids:
+            return []
+        result = await self._session.execute(
+            select(StockModel).where(
+                StockModel.warehouse_id == warehouse_id,
+                StockModel.product_id.in_(product_ids),
+            )
+        )
+        return [self._to_domain(m) for m in result.scalars().all()]
+
     async def get_stocks_by_warehouse(
         self, warehouse_id: UUID
     ) -> list[ProductWithStockDTO]:

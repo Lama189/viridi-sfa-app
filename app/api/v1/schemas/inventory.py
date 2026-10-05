@@ -43,7 +43,9 @@ class WarehouseResponse(BaseModel):
 
 class ProductCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=150)
-    sku: str | None = Field(None, max_length=64, description="Уникальный артикул товара")
+    sku: str | None = Field(
+        None, max_length=64, description="Уникальный артикул товара"
+    )
     price: Decimal = Field(
         ..., gt=0, description="Цена товара в сумах (UZS)", examples=[53000.00]
     )
@@ -58,7 +60,9 @@ class ProductCreate(BaseModel):
 
 class ProductUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=150)
-    sku: str | None = Field(None, max_length=64, description="Уникальный артикул товара")
+    sku: str | None = Field(
+        None, max_length=64, description="Уникальный артикул товара"
+    )
     price: Decimal | None = Field(None, gt=0, description="Цена товара в сумах (UZS)")
     category_id: UUID | None = Field(None, description="ID существующей категории")
     photo_id: UUID | None = Field(

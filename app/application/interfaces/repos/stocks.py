@@ -37,6 +37,12 @@ class IStockRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def list_by_warehouse_and_products(
+        self, warehouse_id: UUID, product_ids: list[UUID]
+    ) -> list[Stock]:
+        raise NotImplementedError
+
+    @abstractmethod
     async def get_stocks_by_warehouse(
         self, warehouse_id: UUID
     ) -> list[ProductWithStockDTO]:

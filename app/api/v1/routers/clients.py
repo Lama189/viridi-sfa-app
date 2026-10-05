@@ -114,7 +114,7 @@ async def get_by_telegram_chat_id(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Client not found",
         )
-    
+
     client, retail_point_id = result
     return ClientResponse(
         id=client.id,

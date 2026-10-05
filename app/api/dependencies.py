@@ -1,15 +1,17 @@
+import hmac
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
 import structlog
 from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 from minio import Minio
 from redis.asyncio import Redis
 
 from app.application.interfaces.cache.clients_cache import IClientsCacheRepository
 from app.application.interfaces.cache.employees_cache import IEmployeesCacheRepository
 from app.application.interfaces.object_storage import IObjectStorage
+from app.application.interfaces.services.b2c import IB2CService
 from app.application.interfaces.services.retail_point_assignments import (
     IRetailPointAssignmentService,
 )
@@ -22,6 +24,7 @@ from app.application.interfaces.services.visit_schedule_rules import (
     IVisitScheduleService,
 )
 from app.application.interfaces.uow import IUnitOfWork
+from app.application.services.b2c import B2CService
 from app.application.services.categories import CategoriesService
 from app.application.services.clients import ClientsAuthService, ClientsService
 from app.application.services.dashboard import DashboardService
@@ -167,6 +170,13 @@ async def get_stocks_service(
     uow: Annotated[IUnitOfWork, Depends(get_uow)],
 ) -> IStockService:
     return StockService(uow)
+
+
+async def get_b2c_service(
+    uow: Annotated[IUnitOfWork, Depends(get_uow)],
+    stocks: Annotated[IStockService, Depends(get_stocks_service)],
+) -> IB2CService:
+    return B2CService(uow=uow, stocks=stocks)
 
 
 async def get_push_notification_service(
@@ -508,3 +518,22 @@ allow_warehouse_worker = RequireEmployeeRoles(
 )
 
 allow_admin = RequireEmployeeRoles(EmployeeRole.ADMIN)
+
+b2c_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+async def verify_b2c_api_key(
+    api_key: Annotated[str | None, Depends(b2c_api_key_header)],
+) -> str:
+    settings = get_settings()
+    expected_key = settings.b2c_service_api_key
+    if (
+        not expected_key
+        or not api_key
+        or not hmac.compare_digest(api_key, expected_key)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API Key",
+        )
+    return api_key

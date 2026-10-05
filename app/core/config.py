@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     secret_key: str = ""
     invite_code_secret_key: str = ""
     telegram_bot_token: str = ""
+    b2c_service_api_key: str = ""
 
     debug: bool = False
     algorithm: str = "HS256"

@@ -17,7 +17,9 @@ from app.application.interfaces.uow import IUnitOfWork
 from app.core.exceptions import (
     B2CInsufficientStockError,
     InsufficientStockError,
+    InvalidOrderStateError,
     ProductNotFoundError,
+    ReservationNotFoundError,
     StockNotFoundError,
     WarehouseInactiveError,
     WarehouseNotFoundError,
@@ -90,6 +92,8 @@ class B2CService(IB2CService):
     ) -> B2CStockOperationResultDTO:
         await self._get_warehouse_or_fail(dto.warehouse_id, check_active=True)
 
+        await self._uow.stock_transactions.acquire_reference_lock(dto.reference_id)
+
         existing_txs = await self._uow.stock_transactions.list_by_reference(
             dto.reference_id
         )
@@ -102,6 +106,18 @@ class B2CService(IB2CService):
                 message="Already reserved (idempotent request)",
                 reference_id=dto.reference_id,
                 warehouse_id=dto.warehouse_id,
+            )
+
+        if any(
+            tx.transaction_type
+            in (
+                StockTransactionType.CANCEL_RESERVATION,
+                StockTransactionType.SALE,
+            )
+            for tx in existing_txs
+        ):
+            raise InvalidOrderStateError(
+                f"Cannot reserve stock: order '{dto.reference_id}' is already closed or cancelled"
             )
 
         skus = [item.sku for item in dto.items]
@@ -215,6 +231,8 @@ class B2CService(IB2CService):
     ) -> B2CStockOperationResultDTO:
         await self._get_warehouse_or_fail(dto.warehouse_id, check_active=False)
 
+        await self._uow.stock_transactions.acquire_reference_lock(dto.reference_id)
+
         existing_txs = await self._uow.stock_transactions.list_by_reference(
             dto.reference_id
         )
@@ -229,8 +247,31 @@ class B2CService(IB2CService):
                 warehouse_id=dto.warehouse_id,
             )
 
+        if any(tx.transaction_type == StockTransactionType.SALE for tx in existing_txs):
+            raise InvalidOrderStateError(
+                f"Cannot release reservation: order '{dto.reference_id}' was already committed as a sale"
+            )
+
+        reservation_txs = [
+            tx
+            for tx in existing_txs
+            if tx.transaction_type == StockTransactionType.RESERVATION
+        ]
+        if not reservation_txs:
+            raise ReservationNotFoundError(
+                f"No active reservation found for reference_id '{dto.reference_id}'"
+            )
+
         skus = [item.sku for item in dto.items]
         sku_to_product = await self._resolve_products(skus)
+
+        reserved_product_ids = {tx.product_id for tx in reservation_txs}
+        for item in dto.items:
+            prod = sku_to_product[item.sku]
+            if prod.id not in reserved_product_ids:
+                raise InvalidOrderStateError(
+                    f"Product '{item.sku}' was not part of the reservation for order '{dto.reference_id}'"
+                )
 
         batch_items = [
             StockBatchItemDTO(
@@ -266,6 +307,8 @@ class B2CService(IB2CService):
     ) -> B2CStockOperationResultDTO:
         await self._get_warehouse_or_fail(dto.warehouse_id, check_active=False)
 
+        await self._uow.stock_transactions.acquire_reference_lock(dto.reference_id)
+
         existing_txs = await self._uow.stock_transactions.list_by_reference(
             dto.reference_id
         )
@@ -277,8 +320,34 @@ class B2CService(IB2CService):
                 warehouse_id=dto.warehouse_id,
             )
 
+        if any(
+            tx.transaction_type == StockTransactionType.CANCEL_RESERVATION
+            for tx in existing_txs
+        ):
+            raise InvalidOrderStateError(
+                f"Cannot commit sale: reservation '{dto.reference_id}' was cancelled"
+            )
+
+        reservation_txs = [
+            tx
+            for tx in existing_txs
+            if tx.transaction_type == StockTransactionType.RESERVATION
+        ]
+        if not reservation_txs:
+            raise ReservationNotFoundError(
+                f"No active reservation found for reference_id '{dto.reference_id}'"
+            )
+
         skus = [item.sku for item in dto.items]
         sku_to_product = await self._resolve_products(skus)
+
+        reserved_product_ids = {tx.product_id for tx in reservation_txs}
+        for item in dto.items:
+            prod = sku_to_product[item.sku]
+            if prod.id not in reserved_product_ids:
+                raise InvalidOrderStateError(
+                    f"Product '{item.sku}' was not part of the reservation for order '{dto.reference_id}'"
+                )
 
         batch_items = [
             StockBatchItemDTO(

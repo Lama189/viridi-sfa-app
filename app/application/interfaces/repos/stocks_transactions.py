@@ -10,6 +10,10 @@ class IStockTransactionRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def acquire_reference_lock(self, reference_id: UUID) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
     async def list_by_reference(self, reference_id: UUID) -> list[StockTransaction]:
         raise NotImplementedError
 

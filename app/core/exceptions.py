@@ -140,6 +140,14 @@ class InsufficientReservationError(DomainError):
     pass
 
 
+class ReservationNotFoundError(DomainError):
+    pass
+
+
+class InvalidOrderStateError(DomainError):
+    pass
+
+
 # Visit Exceptions
 class VisitNotFoundError(DomainError):
     pass

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.interfaces.repos.stocks_transactions import (
@@ -20,6 +20,18 @@ class PostgresStockTransactionRepository(IStockTransactionRepository):
         model = self._to_model(transaction)
         self._session.add(model)
         await self._session.flush()
+
+    async def acquire_reference_lock(self, reference_id: UUID) -> None:
+        bind = self._session.bind
+        if bind is not None and bind.dialect.name == "postgresql":
+            # Map 128-bit UUID to a signed 64-bit integer for pg_advisory_xact_lock
+            lock_id = int.from_bytes(
+                reference_id.bytes[:8], byteorder="big", signed=True
+            )
+            await self._session.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                {"lock_id": lock_id},
+            )
 
     async def list_by_reference(self, reference_id: UUID) -> list[StockTransaction]:
         result = await self._session.execute(

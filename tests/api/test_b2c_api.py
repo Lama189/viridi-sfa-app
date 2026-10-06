@@ -274,7 +274,16 @@ async def test_b2c_release_stocks(client: AsyncClient, mock_uow, mock_stocks_ser
     mock_uow.warehouses.get_by_id.return_value = Warehouse(
         id=wh_id, name="Main Warehouse", is_active=True
     )
-    mock_uow.stock_transactions.list_by_reference.return_value = []
+    mock_uow.stock_transactions.list_by_reference.return_value = [
+        StockTransaction(
+            warehouse_id=wh_id,
+            product_id=p_id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=order_id,
+        )
+    ]
     mock_uow.products.list_by_skus.return_value = [
         Product(
             id=p_id,
@@ -301,6 +310,33 @@ async def test_b2c_release_stocks(client: AsyncClient, mock_uow, mock_stocks_ser
 
 
 @pytest.mark.asyncio
+async def test_b2c_release_without_reservation_fails(
+    client: AsyncClient, mock_uow, mock_stocks_service
+):
+    wh_id = uuid4()
+    order_id = uuid4()
+
+    mock_uow.warehouses.get_by_id.return_value = Warehouse(
+        id=wh_id, name="Main Warehouse", is_active=True
+    )
+    mock_uow.stock_transactions.list_by_reference.return_value = []
+
+    resp = await client.post(
+        "/api/v1/b2c/stocks/release",
+        headers={"X-API-Key": TEST_API_KEY},
+        json={
+            "warehouse_id": str(wh_id),
+            "reference_id": str(order_id),
+            "items": [{"sku": "SKU-01", "quantity": 2}],
+        },
+    )
+
+    assert resp.status_code == 404
+    assert "No active reservation found" in resp.json()["detail"]
+    mock_stocks_service.release_reservations_batch.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_b2c_commit_stocks(client: AsyncClient, mock_uow, mock_stocks_service):
     wh_id = uuid4()
     p_id = uuid4()
@@ -309,7 +345,16 @@ async def test_b2c_commit_stocks(client: AsyncClient, mock_uow, mock_stocks_serv
     mock_uow.warehouses.get_by_id.return_value = Warehouse(
         id=wh_id, name="Main Warehouse", is_active=True
     )
-    mock_uow.stock_transactions.list_by_reference.return_value = []
+    mock_uow.stock_transactions.list_by_reference.return_value = [
+        StockTransaction(
+            warehouse_id=wh_id,
+            product_id=p_id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=order_id,
+        )
+    ]
     mock_uow.products.list_by_skus.return_value = [
         Product(
             id=p_id,
@@ -333,6 +378,33 @@ async def test_b2c_commit_stocks(client: AsyncClient, mock_uow, mock_stocks_serv
     assert resp.status_code == 200
     mock_stocks_service.confirm_sales_batch.assert_called_once()
     mock_uow.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_b2c_commit_without_reservation_fails(
+    client: AsyncClient, mock_uow, mock_stocks_service
+):
+    wh_id = uuid4()
+    order_id = uuid4()
+
+    mock_uow.warehouses.get_by_id.return_value = Warehouse(
+        id=wh_id, name="Main Warehouse", is_active=True
+    )
+    mock_uow.stock_transactions.list_by_reference.return_value = []
+
+    resp = await client.post(
+        "/api/v1/b2c/stocks/commit",
+        headers={"X-API-Key": TEST_API_KEY},
+        json={
+            "warehouse_id": str(wh_id),
+            "reference_id": str(order_id),
+            "items": [{"sku": "SKU-01", "quantity": 2}],
+        },
+    )
+
+    assert resp.status_code == 404
+    assert "No active reservation found" in resp.json()["detail"]
+    mock_stocks_service.confirm_sales_batch.assert_not_called()
 
 
 @pytest.mark.asyncio

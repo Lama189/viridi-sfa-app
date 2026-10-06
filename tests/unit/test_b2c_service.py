@@ -1,3 +1,4 @@
+import asyncio
 from decimal import Decimal
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -12,7 +13,9 @@ from app.application.dto.b2c import (
 from app.application.services.b2c import B2CService
 from app.core.exceptions import (
     InsufficientStockError,
+    InvalidOrderStateError,
     ProductNotFoundError,
+    ReservationNotFoundError,
     WarehouseInactiveError,
     WarehouseNotFoundError,
 )
@@ -305,6 +308,93 @@ class TestB2CServiceReserveStocks:
         ]
         mock_uow.rollback.assert_awaited_once()
 
+    @pytest.mark.asyncio
+    async def test_reserve_stocks_already_cancelled_or_sold_raises(
+        self, service, mock_uow
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
+        existing_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=uuid4(),
+            quantity_delta=5,
+            transaction_type=StockTransactionType.CANCEL_RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [existing_tx]
+
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-1", quantity=5)],
+        )
+
+        with pytest.raises(InvalidOrderStateError) as exc_info:
+            await service.reserve_stocks(dto)
+
+        assert "already closed or cancelled" in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_concurrent_reserve_stocks_only_reserves_once(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
+        p1 = _product(sku="SKU-1")
+        mock_uow.products.list_by_skus.return_value = [p1]
+
+        # Simulate transaction store
+        tx_store: list[StockTransaction] = []
+
+        async def mock_list_by_ref(r_id):
+            return list(tx_store)
+
+        mock_uow.stock_transactions.list_by_reference.side_effect = mock_list_by_ref
+
+        async def mock_reserve_batch(op_dto):
+            tx_store.append(
+                StockTransaction(
+                    warehouse_id=wid,
+                    product_id=p1.id,
+                    quantity_delta=0,
+                    transaction_type=StockTransactionType.RESERVATION,
+                    reference_type=StockReferenceType.ORDER,
+                    reference_id=ref_id,
+                )
+            )
+            return []
+
+        mock_stocks_service.reserve_stocks_batch.side_effect = mock_reserve_batch
+
+        lock = asyncio.Lock()
+        original_reserve = service.reserve_stocks
+
+        async def serialized_reserve(op_dto):
+            async with lock:
+                return await original_reserve(op_dto)
+
+        service.reserve_stocks = serialized_reserve
+
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-1", quantity=1)],
+        )
+
+        results = await asyncio.gather(*[service.reserve_stocks(dto) for _ in range(5)])
+
+        assert len(results) == 5
+        # Only 1 actual call to reserve_stocks_batch
+        assert mock_stocks_service.reserve_stocks_batch.await_count == 1
+        # All 5 return success
+        assert all(r.status == "success" for r in results)
+        # Exactly 4 returned "Already reserved"
+        idempotent_results = [r for r in results if "Already reserved" in r.message]
+        assert len(idempotent_results) == 4
+
 
 # ---------------------------------------------------------------------------
 # release_reservation
@@ -352,10 +442,18 @@ class TestB2CServiceReleaseReservation:
         wid = uuid4()
         ref_id = uuid4()
         mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
-        mock_uow.stock_transactions.list_by_reference.return_value = []
-
         p1 = _product(sku="SKU-1")
         mock_uow.products.list_by_skus.return_value = [p1]
+
+        res_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=p1.id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [res_tx]
 
         dto = B2CStockOperationDTO(
             warehouse_id=wid,
@@ -370,7 +468,7 @@ class TestB2CServiceReleaseReservation:
         mock_uow.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_release_reservation_failure_rolls_back(
+    async def test_release_reservation_not_found_raises(
         self, service, mock_uow, mock_stocks_service
     ):
         wid = uuid4()
@@ -378,8 +476,100 @@ class TestB2CServiceReleaseReservation:
         mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
         mock_uow.stock_transactions.list_by_reference.return_value = []
 
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-1", quantity=2)],
+        )
+
+        with pytest.raises(ReservationNotFoundError):
+            await service.release_reservation(dto)
+
+        mock_stocks_service.release_reservations_batch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_release_reservation_already_sold_raises(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
+        sold_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=uuid4(),
+            quantity_delta=-2,
+            transaction_type=StockTransactionType.SALE,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [sold_tx]
+
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-1", quantity=2)],
+        )
+
+        with pytest.raises(InvalidOrderStateError) as exc_info:
+            await service.release_reservation(dto)
+
+        assert "already committed as a sale" in str(exc_info.value)
+        mock_stocks_service.release_reservations_batch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_release_reservation_unreserved_product_raises(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
+        p1 = _product(sku="SKU-1")
+        p2 = _product(sku="SKU-2")
+        mock_uow.products.list_by_skus.return_value = [p1, p2]
+
+        # Reservation was only for p1
+        res_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=p1.id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [res_tx]
+
+        # Request tries to release p2
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-2", quantity=2)],
+        )
+
+        with pytest.raises(InvalidOrderStateError) as exc_info:
+            await service.release_reservation(dto)
+
+        assert "was not part of the reservation" in str(exc_info.value)
+        mock_stocks_service.release_reservations_batch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_release_reservation_failure_rolls_back(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
         p1 = _product(sku="SKU-1")
         mock_uow.products.list_by_skus.return_value = [p1]
+
+        res_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=p1.id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [res_tx]
 
         mock_stocks_service.release_reservations_batch.side_effect = RuntimeError(
             "DB error"
@@ -442,10 +632,18 @@ class TestB2CServiceCommitSale:
         wid = uuid4()
         ref_id = uuid4()
         mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
-        mock_uow.stock_transactions.list_by_reference.return_value = []
-
         p1 = _product(sku="SKU-1")
         mock_uow.products.list_by_skus.return_value = [p1]
+
+        res_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=p1.id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [res_tx]
 
         dto = B2CStockOperationDTO(
             warehouse_id=wid,
@@ -460,7 +658,7 @@ class TestB2CServiceCommitSale:
         mock_uow.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_commit_sale_failure_rolls_back(
+    async def test_commit_sale_not_found_raises(
         self, service, mock_uow, mock_stocks_service
     ):
         wid = uuid4()
@@ -468,8 +666,100 @@ class TestB2CServiceCommitSale:
         mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
         mock_uow.stock_transactions.list_by_reference.return_value = []
 
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-1", quantity=4)],
+        )
+
+        with pytest.raises(ReservationNotFoundError):
+            await service.commit_sale(dto)
+
+        mock_stocks_service.confirm_sales_batch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_commit_sale_already_cancelled_raises(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
+        cancel_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=uuid4(),
+            quantity_delta=0,
+            transaction_type=StockTransactionType.CANCEL_RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [cancel_tx]
+
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-1", quantity=4)],
+        )
+
+        with pytest.raises(InvalidOrderStateError) as exc_info:
+            await service.commit_sale(dto)
+
+        assert "was cancelled" in str(exc_info.value)
+        mock_stocks_service.confirm_sales_batch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_commit_sale_unreserved_product_raises(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
+        p1 = _product(sku="SKU-1")
+        p2 = _product(sku="SKU-2")
+        mock_uow.products.list_by_skus.return_value = [p1, p2]
+
+        # Reservation was only for p1
+        res_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=p1.id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [res_tx]
+
+        # Request tries to commit p2
+        dto = B2CStockOperationDTO(
+            warehouse_id=wid,
+            reference_id=ref_id,
+            items=[B2CStockItemDTO(sku="SKU-2", quantity=4)],
+        )
+
+        with pytest.raises(InvalidOrderStateError) as exc_info:
+            await service.commit_sale(dto)
+
+        assert "was not part of the reservation" in str(exc_info.value)
+        mock_stocks_service.confirm_sales_batch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_commit_sale_failure_rolls_back(
+        self, service, mock_uow, mock_stocks_service
+    ):
+        wid = uuid4()
+        ref_id = uuid4()
+        mock_uow.warehouses.get_by_id.return_value = _warehouse(uid=wid)
         p1 = _product(sku="SKU-1")
         mock_uow.products.list_by_skus.return_value = [p1]
+
+        res_tx = StockTransaction(
+            warehouse_id=wid,
+            product_id=p1.id,
+            quantity_delta=0,
+            transaction_type=StockTransactionType.RESERVATION,
+            reference_type=StockReferenceType.ORDER,
+            reference_id=ref_id,
+        )
+        mock_uow.stock_transactions.list_by_reference.return_value = [res_tx]
 
         mock_stocks_service.confirm_sales_batch.side_effect = RuntimeError("DB error")
 

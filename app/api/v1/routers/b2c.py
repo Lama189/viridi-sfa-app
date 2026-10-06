@@ -20,7 +20,9 @@ from app.application.interfaces.services.b2c import IB2CService
 from app.core.exceptions import (
     B2CInsufficientStockError,
     InsufficientStockError,
+    InvalidOrderStateError,
     ProductNotFoundError,
+    ReservationNotFoundError,
     WarehouseInactiveError,
     WarehouseNotFoundError,
 )
@@ -117,6 +119,11 @@ async def reserve_stocks(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
         )
+    except InvalidOrderStateError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -149,9 +156,18 @@ async def release_reservation(
             reference_id=result.reference_id,
             warehouse_id=result.warehouse_id,
         )
-    except (WarehouseNotFoundError, ProductNotFoundError) as e:
+    except (
+        WarehouseNotFoundError,
+        ProductNotFoundError,
+        ReservationNotFoundError,
+    ) as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+    except InvalidOrderStateError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
     except ValueError as e:
@@ -186,9 +202,18 @@ async def commit_sale(
             reference_id=result.reference_id,
             warehouse_id=result.warehouse_id,
         )
-    except (WarehouseNotFoundError, ProductNotFoundError) as e:
+    except (
+        WarehouseNotFoundError,
+        ProductNotFoundError,
+        ReservationNotFoundError,
+    ) as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+    except InvalidOrderStateError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
     except ValueError as e:

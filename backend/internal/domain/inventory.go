@@ -36,16 +36,19 @@ func NewCategory(name string) *Category {
 }
 
 type Product struct {
-	ID         uuid.UUID       `json:"id"`
-	CategoryID uuid.UUID       `json:"category_id"`
-	Name       string          `json:"name"`
-	SKU        *string         `json:"sku,omitempty"`
-	PhotoID    *uuid.UUID      `json:"photo_id,omitempty"`
-	Price      decimal.Decimal `json:"price"`
-	Volume     decimal.Decimal `json:"volume"`
-	Weight     decimal.Decimal `json:"weight"`
-	ItemsInBox int             `json:"items_in_box"`
-	IsActive   bool            `json:"is_active"`
+	ID          uuid.UUID       `json:"id"`
+	CategoryID  uuid.UUID       `json:"category_id"`
+	Name        string          `json:"name"`
+	SKU         *string         `json:"sku,omitempty"`
+	IKPU        *string         `json:"ikpu,omitempty"`
+	PackageCode *string         `json:"package_code,omitempty"`
+	VATPercent  int             `json:"vat_percent"`
+	PhotoID     *uuid.UUID      `json:"photo_id,omitempty"`
+	Price       decimal.Decimal `json:"price"`
+	Volume      decimal.Decimal `json:"volume"`
+	Weight      decimal.Decimal `json:"weight"`
+	ItemsInBox  int             `json:"items_in_box"`
+	IsActive    bool            `json:"is_active"`
 }
 
 func NewProduct(

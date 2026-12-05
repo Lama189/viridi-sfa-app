@@ -193,6 +193,7 @@ func NewRouter(d RouterDeps) http.Handler {
 			r.Post("/{order_id}/ship", ordH.Transition("ship"))
 			r.Post("/{order_id}/deliver", ordH.Transition("deliver"))
 			r.Post("/{order_id}/cancel", ordH.Transition("cancel"))
+			r.Post("/{order_id}/mark-paid", ordH.MarkOrderPaid)
 		})
 	})
 

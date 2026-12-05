@@ -12,26 +12,32 @@ import (
 // Input DTOs
 
 type CreateProductDTO struct {
-	CategoryID uuid.UUID       `json:"category_id"`
-	Name       string          `json:"name"`
-	SKU        *string         `json:"sku"`
-	PhotoID    *uuid.UUID      `json:"photo_id"`
-	Price      decimal.Decimal `json:"price"`
-	Volume     decimal.Decimal `json:"volume"`
-	Weight     decimal.Decimal `json:"weight"`
-	ItemsInBox int             `json:"items_in_box"`
+	CategoryID  uuid.UUID       `json:"category_id"`
+	Name        string          `json:"name"`
+	SKU         *string         `json:"sku"`
+	IKPU        *string         `json:"ikpu"`
+	PackageCode *string         `json:"package_code"`
+	VATPercent  int             `json:"vat_percent"`
+	PhotoID     *uuid.UUID      `json:"photo_id"`
+	Price       decimal.Decimal `json:"price"`
+	Volume      decimal.Decimal `json:"volume"`
+	Weight      decimal.Decimal `json:"weight"`
+	ItemsInBox  int             `json:"items_in_box"`
 }
 
 type UpdateProductDTO struct {
-	CategoryID *uuid.UUID       `json:"category_id"`
-	Name       *string          `json:"name"`
-	SKU        *string          `json:"sku"`
-	PhotoID    *uuid.UUID       `json:"photo_id"`
-	Price      *decimal.Decimal `json:"price"`
-	Volume     *decimal.Decimal `json:"volume"`
-	Weight     *decimal.Decimal `json:"weight"`
-	ItemsInBox *int             `json:"items_in_box"`
-	IsActive   *bool            `json:"is_active"`
+	CategoryID  *uuid.UUID       `json:"category_id"`
+	Name        *string          `json:"name"`
+	SKU         *string          `json:"sku"`
+	IKPU        *string          `json:"ikpu"`
+	PackageCode *string          `json:"package_code"`
+	VATPercent  *int             `json:"vat_percent"`
+	PhotoID     *uuid.UUID       `json:"photo_id"`
+	Price       *decimal.Decimal `json:"price"`
+	Volume      *decimal.Decimal `json:"volume"`
+	Weight      *decimal.Decimal `json:"weight"`
+	ItemsInBox  *int             `json:"items_in_box"`
+	IsActive    *bool            `json:"is_active"`
 }
 
 type StockOperationDTO struct {
@@ -74,16 +80,19 @@ type WarehouseOutputDTO struct {
 }
 
 type ProductOutputDTO struct {
-	ID         uuid.UUID       `json:"id"`
-	CategoryID uuid.UUID       `json:"category_id"`
-	Name       string          `json:"name"`
-	SKU        *string         `json:"sku,omitempty"`
-	PhotoID    *uuid.UUID      `json:"photo_id,omitempty"`
-	Price      decimal.Decimal `json:"price"`
-	Volume     decimal.Decimal `json:"volume"`
-	Weight     decimal.Decimal `json:"weight"`
-	ItemsInBox int             `json:"items_in_box"`
-	IsActive   bool            `json:"is_active"`
+	ID          uuid.UUID       `json:"id"`
+	CategoryID  uuid.UUID       `json:"category_id"`
+	Name        string          `json:"name"`
+	SKU         *string         `json:"sku,omitempty"`
+	IKPU        *string         `json:"ikpu,omitempty"`
+	PackageCode *string         `json:"package_code,omitempty"`
+	VATPercent  int             `json:"vat_percent"`
+	PhotoID     *uuid.UUID      `json:"photo_id,omitempty"`
+	Price       decimal.Decimal `json:"price"`
+	Volume      decimal.Decimal `json:"volume"`
+	Weight      decimal.Decimal `json:"weight"`
+	ItemsInBox  int             `json:"items_in_box"`
+	IsActive    bool            `json:"is_active"`
 }
 
 type StockOutputDTO struct {
@@ -181,16 +190,19 @@ func toOutputProductDTO(p *domain.Product) *ProductOutputDTO {
 		return nil
 	}
 	return &ProductOutputDTO{
-		ID:         p.ID,
-		CategoryID: p.CategoryID,
-		Name:       p.Name,
-		SKU:        p.SKU,
-		PhotoID:    p.PhotoID,
-		Price:      p.Price,
-		Volume:     p.Volume,
-		Weight:     p.Weight,
-		ItemsInBox: p.ItemsInBox,
-		IsActive:   p.IsActive,
+		ID:          p.ID,
+		CategoryID:  p.CategoryID,
+		Name:        p.Name,
+		SKU:         p.SKU,
+		IKPU:        p.IKPU,
+		PackageCode: p.PackageCode,
+		VATPercent:  p.VATPercent,
+		PhotoID:     p.PhotoID,
+		Price:       p.Price,
+		Volume:      p.Volume,
+		Weight:      p.Weight,
+		ItemsInBox:  p.ItemsInBox,
+		IsActive:    p.IsActive,
 	}
 }
 

@@ -77,6 +77,11 @@ type Order struct {
 	DeliveryAgentName   *string           `json:"delivery_agent_name,omitempty"`
 	ActualVisitID       *uuid.UUID        `json:"actual_visit_id,omitempty"`
 	Status              OrderStatus       `json:"status"`
+	PaymentMethod       PaymentMethod     `json:"payment_method"`
+	PaymentStatus       PaymentStatus     `json:"payment_status"`
+	PaymentProvider     *PaymentProvider  `json:"payment_provider,omitempty"`
+	PaymentRef          *string           `json:"payment_ref,omitempty"`
+	PaidAt              *time.Time        `json:"paid_at,omitempty"`
 	TotalAmount         decimal.Decimal   `json:"total_amount"`
 	TotalVolume         decimal.Decimal   `json:"total_volume"`
 	CreatedAt           time.Time         `json:"created_at"`
@@ -96,6 +101,8 @@ func NewOrder(warehouseID, createdByID, retailPointID uuid.UUID, sourceVisitID *
 		RetailPointID: retailPointID,
 		SourceVisitID: sourceVisitID,
 		Status:        OrderStatusPending,
+		PaymentMethod: PaymentMethodCash,
+		PaymentStatus: PaymentStatusUnpaid,
 		TotalAmount:   decimal.Zero,
 		TotalVolume:   decimal.Zero,
 		CreatedAt:     now,
@@ -236,6 +243,22 @@ func (o *Order) Recalculate() {
 	}
 	o.TotalAmount = totalAmount
 	o.TotalVolume = totalVolume
+	o.touch()
+}
+
+func (o *Order) MarkPaid(provider *PaymentProvider, ref *string, now time.Time) {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	o.PaymentStatus = PaymentStatusPaid
+	o.PaymentProvider = provider
+	o.PaymentRef = ref
+	o.PaidAt = &now
+	o.touch()
+}
+
+func (o *Order) MarkRefunded() {
+	o.PaymentStatus = PaymentStatusRefunded
 	o.touch()
 }
 

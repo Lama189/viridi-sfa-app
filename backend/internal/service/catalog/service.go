@@ -244,6 +244,9 @@ func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*Pro
 		}
 
 		p := domain.NewProduct(dto.CategoryID, dto.Name, dto.Price, dto.SKU, dto.PhotoID, dto.Volume, dto.Weight, dto.ItemsInBox)
+		p.IKPU = dto.IKPU
+		p.PackageCode = dto.PackageCode
+		p.VATPercent = dto.VATPercent
 		if err := u.Products().Add(ctx, p); err != nil {
 			return err
 		}
@@ -327,6 +330,15 @@ func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, dto UpdatePro
 		}
 		if dto.PhotoID != nil {
 			p.PhotoID = dto.PhotoID
+		}
+		if dto.IKPU != nil {
+			p.IKPU = dto.IKPU
+		}
+		if dto.PackageCode != nil {
+			p.PackageCode = dto.PackageCode
+		}
+		if dto.VATPercent != nil {
+			p.VATPercent = *dto.VATPercent
 		}
 		if dto.Price != nil {
 			p.Price = *dto.Price

@@ -134,6 +134,36 @@ const (
 	OrderEventTakenByAgent    OrderEventType = "order.taken_by_agent"
 	OrderEventDelivered       OrderEventType = "order.delivered"
 	OrderEventCancelled       OrderEventType = "order.cancelled"
+	OrderEventPaid            OrderEventType = "order.paid"
+)
+
+type PaymentMethod string
+
+const (
+	PaymentMethodCash     PaymentMethod = "cash"
+	PaymentMethodPayme    PaymentMethod = "payme"
+	PaymentMethodClick    PaymentMethod = "click"
+	PaymentMethodTransfer PaymentMethod = "transfer"
+)
+
+func (m PaymentMethod) IsOnline() bool {
+	return m == PaymentMethodPayme || m == PaymentMethodClick
+}
+
+type PaymentStatus string
+
+const (
+	PaymentStatusUnpaid   PaymentStatus = "unpaid"
+	PaymentStatusPending  PaymentStatus = "pending"
+	PaymentStatusPaid     PaymentStatus = "paid"
+	PaymentStatusRefunded PaymentStatus = "refunded"
+)
+
+type PaymentProvider string
+
+const (
+	PaymentProviderPayme PaymentProvider = "payme"
+	PaymentProviderClick PaymentProvider = "click"
 )
 
 type AggregateType string

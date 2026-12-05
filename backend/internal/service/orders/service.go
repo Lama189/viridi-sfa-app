@@ -57,6 +57,9 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 		}
 
 		order := domain.NewOrder(dto.WarehouseID, dto.CreatedByID, dto.RetailPointID, dto.SourceVisitID)
+		if dto.PaymentMethod != nil && *dto.PaymentMethod != "" {
+			order.PaymentMethod = *dto.PaymentMethod
+		}
 
 		prodIDs := make([]uuid.UUID, 0, len(dto.Items))
 		for _, it := range dto.Items {
@@ -301,6 +304,32 @@ func (s *Service) TransitionOrderStatus(
 		return nil
 	})
 	metrics.ObserveOperation("order", action, start, err)
+	return toOutputOrderDTO(res), err
+}
+
+func (s *Service) MarkOrderPaid(ctx context.Context, orderID uuid.UUID, ref *string) (*OrderOutputDTO, error) {
+	start := time.Now()
+	var res *domain.Order
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		o, err := u.Orders().GetByIDHydrated(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if o == nil {
+			return domain.ErrOrderNotFound
+		}
+		if o.PaymentStatus == domain.PaymentStatusPaid {
+			res = o
+			return nil
+		}
+		o.MarkPaid(nil, ref, time.Now().UTC())
+		if err := u.Orders().Update(ctx, o); err != nil {
+			return err
+		}
+		res = o
+		return nil
+	})
+	metrics.ObserveOperation("order", "mark_paid", start, err)
 	return toOutputOrderDTO(res), err
 }
 

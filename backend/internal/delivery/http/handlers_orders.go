@@ -127,6 +127,29 @@ func (h *OrderHandlers) Transition(action string) http.HandlerFunc {
 	}
 }
 
+func (h *OrderHandlers) MarkOrderPaid(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUIDParam(r, "order_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var ref *string
+	if r.ContentLength > 0 {
+		var body struct {
+			PaymentRef *string `json:"payment_ref"`
+		}
+		if err := decodeJSON(r, &body); err == nil {
+			ref = body.PaymentRef
+		}
+	}
+	o, err := h.svc.MarkOrderPaid(r.Context(), id, ref)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, o)
+}
+
 // --- B2C Integration ---
 
 func (h *OrderHandlers) B2CCheckStocks(w http.ResponseWriter, r *http.Request) {

@@ -16,11 +16,12 @@ type OrderItemInput struct {
 }
 
 type CreateOrderDTO struct {
-	WarehouseID   uuid.UUID        `json:"warehouse_id"`
-	CreatedByID   uuid.UUID        `json:"created_by_id"`
-	RetailPointID uuid.UUID        `json:"retail_point_id"`
-	SourceVisitID *uuid.UUID       `json:"source_visit_id"`
-	Items         []OrderItemInput `json:"items"`
+	WarehouseID   uuid.UUID             `json:"warehouse_id"`
+	CreatedByID   uuid.UUID             `json:"created_by_id"`
+	RetailPointID uuid.UUID             `json:"retail_point_id"`
+	SourceVisitID *uuid.UUID            `json:"source_visit_id"`
+	PaymentMethod *domain.PaymentMethod `json:"payment_method"`
+	Items         []OrderItemInput      `json:"items"`
 }
 
 type B2CSKUItem struct {
@@ -95,6 +96,11 @@ type OrderOutputDTO struct {
 	DeliveryAgentName   *string                   `json:"delivery_agent_name,omitempty"`
 	ActualVisitID       *uuid.UUID                `json:"actual_visit_id,omitempty"`
 	Status              domain.OrderStatus        `json:"status"`
+	PaymentMethod       domain.PaymentMethod      `json:"payment_method"`
+	PaymentStatus       domain.PaymentStatus      `json:"payment_status"`
+	PaymentProvider     *domain.PaymentProvider   `json:"payment_provider,omitempty"`
+	PaymentRef          *string                   `json:"payment_ref,omitempty"`
+	PaidAt              *time.Time                `json:"paid_at,omitempty"`
 	TotalAmount         decimal.Decimal           `json:"total_amount"`
 	TotalVolume         decimal.Decimal           `json:"total_volume"`
 	CreatedAt           time.Time                 `json:"created_at"`
@@ -167,6 +173,11 @@ func toOutputOrderDTO(o *domain.Order) *OrderOutputDTO {
 		DeliveryAgentName:   o.DeliveryAgentName,
 		ActualVisitID:       o.ActualVisitID,
 		Status:              o.Status,
+		PaymentMethod:       o.PaymentMethod,
+		PaymentStatus:       o.PaymentStatus,
+		PaymentProvider:     o.PaymentProvider,
+		PaymentRef:          o.PaymentRef,
+		PaidAt:              o.PaidAt,
 		TotalAmount:         o.TotalAmount,
 		TotalVolume:         o.TotalVolume,
 		CreatedAt:           o.CreatedAt,

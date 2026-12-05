@@ -24,11 +24,19 @@ func (r *OrderRepository) Add(ctx context.Context, o *domain.Order) error {
 	const q = `
 		INSERT INTO orders (
 			id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
-			planned_visit_id, actual_visit_id, status, total_amount, total_volume, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`
+			planned_visit_id, actual_visit_id, status, payment_method, payment_status,
+			payment_provider, payment_ref, paid_at, total_amount, total_volume, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`
+	var payProv *string
+	if o.PaymentProvider != nil {
+		s := string(*o.PaymentProvider)
+		payProv = &s
+	}
 	_, err := r.db.Exec(ctx, q,
 		o.ID, o.WarehouseID, o.CreatedByID, o.RetailPointID, o.SourceVisitID,
-		o.PlannedVisitID, o.ActualVisitID, toDBEnum(o.Status), o.TotalAmount, o.TotalVolume, o.CreatedAt, o.UpdatedAt,
+		o.PlannedVisitID, o.ActualVisitID, toDBEnum(o.Status),
+		string(o.PaymentMethod), string(o.PaymentStatus), payProv, o.PaymentRef, o.PaidAt,
+		o.TotalAmount, o.TotalVolume, o.CreatedAt, o.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("insert order: %w", err)
@@ -39,15 +47,26 @@ func (r *OrderRepository) Add(ctx context.Context, o *domain.Order) error {
 func (r *OrderRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
 	const q = `
 		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
-		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		       planned_visit_id, actual_visit_id, status::text, payment_method, payment_status,
+		       payment_provider, payment_ref, paid_at, total_amount, total_volume, created_at, updated_at
 		FROM orders WHERE id = $1`
+	return r.scanOne(r.db.QueryRow(ctx, q, id))
+}
+
+func (r *OrderRepository) GetByIDForUpdate(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
+	const q = `
+		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
+		       planned_visit_id, actual_visit_id, status::text, payment_method, payment_status,
+		       payment_provider, payment_ref, paid_at, total_amount, total_volume, created_at, updated_at
+		FROM orders WHERE id = $1 FOR UPDATE`
 	return r.scanOne(r.db.QueryRow(ctx, q, id))
 }
 
 func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
 	const q = `
 		SELECT o.id, o.warehouse_id, o.created_by_id, o.retail_point_id, o.source_visit_id,
-		       o.planned_visit_id, o.actual_visit_id, o.status::text, o.total_amount, o.total_volume, o.created_at, o.updated_at,
+		       o.planned_visit_id, o.actual_visit_id, o.status::text, o.payment_method, o.payment_status,
+		       o.payment_provider, o.payment_ref, o.paid_at, o.total_amount, o.total_volume, o.created_at, o.updated_at,
 		       rp.id, rp.name, rp.address,
 		       w.id, w.name,
 		       c.id, c.full_name,
@@ -59,14 +78,16 @@ func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*d
 		LEFT JOIN visit_plans vp ON vp.id = o.planned_visit_id
 		WHERE o.id = $1`
 	var o domain.Order
-	var statusStr string
+	var statusStr, payMethodStr, payStatusStr string
+	var payProvStr *string
 	var rp domain.RetailPointShort
 	var wh domain.WarehouseShort
 	var cl domain.UserShort
 	var planDate *time.Time
 	err := r.db.QueryRow(ctx, q, id).Scan(
 		&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
-		&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
+		&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &payMethodStr, &payStatusStr,
+		&payProvStr, &o.PaymentRef, &o.PaidAt, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
 		&rp.ID, &rp.Name, &rp.Address,
 		&wh.ID, &wh.Name,
 		&cl.ID, &cl.FullName,
@@ -79,6 +100,12 @@ func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*d
 		return nil, fmt.Errorf("get hydrated order: %w", err)
 	}
 	o.Status = fromDBEnum[domain.OrderStatus](statusStr)
+	o.PaymentMethod = domain.PaymentMethod(payMethodStr)
+	o.PaymentStatus = domain.PaymentStatus(payStatusStr)
+	if payProvStr != nil {
+		pp := domain.PaymentProvider(*payProvStr)
+		o.PaymentProvider = &pp
+	}
 	o.RetailPoint = &rp
 	o.Warehouse = &wh
 	o.CreatedBy = &cl
@@ -96,7 +123,8 @@ func (r *OrderRepository) List(ctx context.Context, statuses []domain.OrderStatu
 	var args []any
 	q := `
 		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
-		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		       planned_visit_id, actual_visit_id, status::text, payment_method, payment_status,
+		       payment_provider, payment_ref, paid_at, total_amount, total_volume, created_at, updated_at
 		FROM orders`
 	if len(statuses) > 0 {
 		dbStatuses := make([]string, len(statuses))
@@ -128,7 +156,8 @@ func (r *OrderRepository) ListByRetailPoints(ctx context.Context, retailPointIDs
 	args := []any{retailPointIDs}
 	q := `
 		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
-		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		       planned_visit_id, actual_visit_id, status::text, payment_method, payment_status,
+		       payment_provider, payment_ref, paid_at, total_amount, total_volume, created_at, updated_at
 		FROM orders WHERE retail_point_id = ANY($1)`
 	if len(statuses) > 0 {
 		dbStatuses := make([]string, len(statuses))
@@ -158,7 +187,8 @@ func (r *OrderRepository) listByColumn(ctx context.Context, col string, val uuid
 	args := []any{val}
 	q := fmt.Sprintf(`
 		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
-		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		       planned_visit_id, actual_visit_id, status::text, payment_method, payment_status,
+		       payment_provider, payment_ref, paid_at, total_amount, total_volume, created_at, updated_at
 		FROM orders WHERE %s = $1`, col)
 	if len(statuses) > 0 {
 		dbStatuses := make([]string, len(statuses))
@@ -177,11 +207,18 @@ func (r *OrderRepository) Update(ctx context.Context, o *domain.Order) error {
 		UPDATE orders
 		SET warehouse_id = $2, retail_point_id = $3, source_visit_id = $4,
 		    planned_visit_id = $5, actual_visit_id = $6, status = $7,
-		    total_amount = $8, total_volume = $9, updated_at = $10
+		    payment_method = $8, payment_status = $9, payment_provider = $10, payment_ref = $11, paid_at = $12,
+		    total_amount = $13, total_volume = $14, updated_at = $15
 		WHERE id = $1`
+	var payProv *string
+	if o.PaymentProvider != nil {
+		s := string(*o.PaymentProvider)
+		payProv = &s
+	}
 	_, err := r.db.Exec(ctx, q,
 		o.ID, o.WarehouseID, o.RetailPointID, o.SourceVisitID,
 		o.PlannedVisitID, o.ActualVisitID, toDBEnum(o.Status),
+		string(o.PaymentMethod), string(o.PaymentStatus), payProv, o.PaymentRef, o.PaidAt,
 		o.TotalAmount, o.TotalVolume, o.UpdatedAt,
 	)
 	if err != nil {
@@ -247,10 +284,12 @@ func (r *OrderRepository) GetCountsByStatus(ctx context.Context, employeeID *uui
 
 func (r *OrderRepository) scanOne(row pgx.Row) (*domain.Order, error) {
 	var o domain.Order
-	var statusStr string
+	var statusStr, payMethodStr, payStatusStr string
+	var payProvStr *string
 	err := row.Scan(
 		&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
-		&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
+		&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &payMethodStr, &payStatusStr,
+		&payProvStr, &o.PaymentRef, &o.PaidAt, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
 	)
 	if err != nil {
 		if IsNotFound(err) {
@@ -259,6 +298,12 @@ func (r *OrderRepository) scanOne(row pgx.Row) (*domain.Order, error) {
 		return nil, fmt.Errorf("scan order: %w", err)
 	}
 	o.Status = fromDBEnum[domain.OrderStatus](statusStr)
+	o.PaymentMethod = domain.PaymentMethod(payMethodStr)
+	o.PaymentStatus = domain.PaymentStatus(payStatusStr)
+	if payProvStr != nil {
+		pp := domain.PaymentProvider(*payProvStr)
+		o.PaymentProvider = &pp
+	}
 	return &o, nil
 }
 
@@ -271,14 +316,22 @@ func (r *OrderRepository) scanMany(rows pgx.Rows, err error) ([]*domain.Order, e
 	var result []*domain.Order
 	for rows.Next() {
 		var o domain.Order
-		var statusStr string
+		var statusStr, payMethodStr, payStatusStr string
+		var payProvStr *string
 		if err := rows.Scan(
 			&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
-			&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
+			&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &payMethodStr, &payStatusStr,
+			&payProvStr, &o.PaymentRef, &o.PaidAt, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan order: %w", err)
 		}
 		o.Status = fromDBEnum[domain.OrderStatus](statusStr)
+		o.PaymentMethod = domain.PaymentMethod(payMethodStr)
+		o.PaymentStatus = domain.PaymentStatus(payStatusStr)
+		if payProvStr != nil {
+			pp := domain.PaymentProvider(*payProvStr)
+			o.PaymentProvider = &pp
+		}
 		result = append(result, &o)
 	}
 	return result, rows.Err()

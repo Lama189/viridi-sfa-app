@@ -1,0 +1,285 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Lama189/viridi-sfa-app/internal/domain"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/shopspring/decimal"
+)
+
+type OrderRepository struct {
+	db DB
+}
+
+func NewOrderRepository(db DB) *OrderRepository {
+	return &OrderRepository{db: db}
+}
+
+func (r *OrderRepository) Add(ctx context.Context, o *domain.Order) error {
+	const q = `
+		INSERT INTO orders (
+			id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
+			planned_visit_id, actual_visit_id, status, total_amount, total_volume, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`
+	_, err := r.db.Exec(ctx, q,
+		o.ID, o.WarehouseID, o.CreatedByID, o.RetailPointID, o.SourceVisitID,
+		o.PlannedVisitID, o.ActualVisitID, toDBEnum(o.Status), o.TotalAmount, o.TotalVolume, o.CreatedAt, o.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert order: %w", err)
+	}
+	return nil
+}
+
+func (r *OrderRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
+	const q = `
+		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
+		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		FROM orders WHERE id = $1`
+	return r.scanOne(r.db.QueryRow(ctx, q, id))
+}
+
+func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
+	const q = `
+		SELECT o.id, o.warehouse_id, o.created_by_id, o.retail_point_id, o.source_visit_id,
+		       o.planned_visit_id, o.actual_visit_id, o.status::text, o.total_amount, o.total_volume, o.created_at, o.updated_at,
+		       rp.id, rp.name, rp.address,
+		       w.id, w.name,
+		       c.id, c.full_name,
+		       vp.plan_date
+		FROM orders o
+		JOIN retail_points rp ON rp.id = o.retail_point_id
+		JOIN warehouses w ON w.id = o.warehouse_id
+		JOIN clients c ON c.id = o.created_by_id
+		LEFT JOIN visit_plans vp ON vp.id = o.planned_visit_id
+		WHERE o.id = $1`
+	var o domain.Order
+	var statusStr string
+	var rp domain.RetailPointShort
+	var wh domain.WarehouseShort
+	var cl domain.UserShort
+	var planDate *time.Time
+	err := r.db.QueryRow(ctx, q, id).Scan(
+		&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
+		&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
+		&rp.ID, &rp.Name, &rp.Address,
+		&wh.ID, &wh.Name,
+		&cl.ID, &cl.FullName,
+		&planDate,
+	)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get hydrated order: %w", err)
+	}
+	o.Status = fromDBEnum[domain.OrderStatus](statusStr)
+	o.RetailPoint = &rp
+	o.Warehouse = &wh
+	o.CreatedBy = &cl
+	o.PlannedDeliveryDate = planDate
+
+	items, err := NewOrderItemRepository(r.db).ListByOrder(ctx, o.ID)
+	if err != nil {
+		return nil, err
+	}
+	o.Items = items
+	return &o, nil
+}
+
+func (r *OrderRepository) List(ctx context.Context, statuses []domain.OrderStatus, limit, offset int) ([]*domain.Order, error) {
+	var args []any
+	q := `
+		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
+		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		FROM orders`
+	if len(statuses) > 0 {
+		dbStatuses := make([]string, len(statuses))
+		for i, s := range statuses {
+			dbStatuses[i] = toDBEnum(s)
+		}
+		q += ` WHERE status::text = ANY($1)`
+		args = append(args, dbStatuses)
+		q += fmt.Sprintf(` ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2)
+	} else {
+		q += ` ORDER BY created_at DESC LIMIT $1 OFFSET $2`
+	}
+	args = append(args, limit, offset)
+	return r.scanMany(r.db.Query(ctx, q, args...))
+}
+
+func (r *OrderRepository) ListByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	return r.listByColumn(ctx, "created_by_id", clientID, statuses)
+}
+
+func (r *OrderRepository) ListByRetailPoint(ctx context.Context, retailPointID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	return r.listByColumn(ctx, "retail_point_id", retailPointID, statuses)
+}
+
+func (r *OrderRepository) ListByRetailPoints(ctx context.Context, retailPointIDs []uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	if len(retailPointIDs) == 0 {
+		return nil, nil
+	}
+	args := []any{retailPointIDs}
+	q := `
+		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
+		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		FROM orders WHERE retail_point_id = ANY($1)`
+	if len(statuses) > 0 {
+		dbStatuses := make([]string, len(statuses))
+		for i, s := range statuses {
+			dbStatuses[i] = toDBEnum(s)
+		}
+		q += ` AND status::text = ANY($2)`
+		args = append(args, dbStatuses)
+	}
+	q += ` ORDER BY created_at DESC`
+	return r.scanMany(r.db.Query(ctx, q, args...))
+}
+
+func (r *OrderRepository) ListByPlannedVisit(ctx context.Context, plannedVisitID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	return r.listByColumn(ctx, "planned_visit_id", plannedVisitID, statuses)
+}
+
+func (r *OrderRepository) ListBySourceVisit(ctx context.Context, sourceVisitID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	return r.listByColumn(ctx, "source_visit_id", sourceVisitID, statuses)
+}
+
+func (r *OrderRepository) ListByActualVisit(ctx context.Context, actualVisitID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	return r.listByColumn(ctx, "actual_visit_id", actualVisitID, statuses)
+}
+
+func (r *OrderRepository) listByColumn(ctx context.Context, col string, val uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	args := []any{val}
+	q := fmt.Sprintf(`
+		SELECT id, warehouse_id, created_by_id, retail_point_id, source_visit_id,
+		       planned_visit_id, actual_visit_id, status::text, total_amount, total_volume, created_at, updated_at
+		FROM orders WHERE %s = $1`, col)
+	if len(statuses) > 0 {
+		dbStatuses := make([]string, len(statuses))
+		for i, s := range statuses {
+			dbStatuses[i] = toDBEnum(s)
+		}
+		q += ` AND status::text = ANY($2)`
+		args = append(args, dbStatuses)
+	}
+	q += ` ORDER BY created_at DESC`
+	return r.scanMany(r.db.Query(ctx, q, args...))
+}
+
+func (r *OrderRepository) Update(ctx context.Context, o *domain.Order) error {
+	const q = `
+		UPDATE orders
+		SET warehouse_id = $2, retail_point_id = $3, source_visit_id = $4,
+		    planned_visit_id = $5, actual_visit_id = $6, status = $7,
+		    total_amount = $8, total_volume = $9, updated_at = $10
+		WHERE id = $1`
+	_, err := r.db.Exec(ctx, q,
+		o.ID, o.WarehouseID, o.RetailPointID, o.SourceVisitID,
+		o.PlannedVisitID, o.ActualVisitID, toDBEnum(o.Status),
+		o.TotalAmount, o.TotalVolume, o.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("update order: %w", err)
+	}
+	return nil
+}
+
+func (r *OrderRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	const q = `DELETE FROM orders WHERE id = $1`
+	_, err := r.db.Exec(ctx, q, id)
+	if err != nil {
+		return fmt.Errorf("delete order: %w", err)
+	}
+	return nil
+}
+
+func (r *OrderRepository) GetStatisticsByEmployeeAndDate(ctx context.Context, employeeID uuid.UUID, targetDate time.Time) (int, decimal.Decimal, error) {
+	const q = `
+		SELECT COUNT(o.id), COALESCE(SUM(o.total_amount), 0)
+		FROM orders o
+		JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id
+		WHERE rpa.employee_id = $1 AND o.created_at::date = $2::date AND o.status != 'CANCELLED'`
+	var count int
+	var amount decimal.Decimal
+	if err := r.db.QueryRow(ctx, q, employeeID, targetDate).Scan(&count, &amount); err != nil {
+		return 0, decimal.Zero, fmt.Errorf("order stats: %w", err)
+	}
+	return count, amount, nil
+}
+
+func (r *OrderRepository) GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error) {
+	var conds []string
+	var args []any
+	join := ""
+	if employeeID != nil {
+		join = "JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id"
+		conds = append(conds, "rpa.employee_id = $1")
+		args = append(args, *employeeID)
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+	q := fmt.Sprintf(`SELECT o.status::text, COUNT(o.id) FROM orders o %s %s GROUP BY o.status`, join, where)
+	rows, err := r.db.Query(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("order counts by status: %w", err)
+	}
+	defer rows.Close()
+
+	res := make(map[domain.OrderStatus]int)
+	for rows.Next() {
+		var statusStr string
+		var cnt int
+		if err := rows.Scan(&statusStr, &cnt); err != nil {
+			return nil, fmt.Errorf("scan order status count: %w", err)
+		}
+		res[fromDBEnum[domain.OrderStatus](statusStr)] = cnt
+	}
+	return res, rows.Err()
+}
+
+func (r *OrderRepository) scanOne(row pgx.Row) (*domain.Order, error) {
+	var o domain.Order
+	var statusStr string
+	err := row.Scan(
+		&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
+		&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
+	)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("scan order: %w", err)
+	}
+	o.Status = fromDBEnum[domain.OrderStatus](statusStr)
+	return &o, nil
+}
+
+func (r *OrderRepository) scanMany(rows pgx.Rows, err error) ([]*domain.Order, error) {
+	if err != nil {
+		return nil, fmt.Errorf("query orders: %w", err)
+	}
+	defer rows.Close()
+
+	var result []*domain.Order
+	for rows.Next() {
+		var o domain.Order
+		var statusStr string
+		if err := rows.Scan(
+			&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
+			&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan order: %w", err)
+		}
+		o.Status = fromDBEnum[domain.OrderStatus](statusStr)
+		result = append(result, &o)
+	}
+	return result, rows.Err()
+}

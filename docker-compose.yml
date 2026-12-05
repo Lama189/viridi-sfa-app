@@ -69,13 +69,28 @@ services:
       timeout: 5s
       retries: 5
 
+  clustering-worker:
+    build:
+      context: .
+      dockerfile: services/clustering_worker/Dockerfile
+    container_name: viridi_clustering_worker
+    environment:
+      - CLUSTERING_GRPC_PORT=50051
+    restart: unless-stopped
+    networks:
+      - app_network
+
   web:
-    image: ghcr.io/lama189/viridi-sfa-app:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.api
     container_name: viridi_api
+    command: ["/usr/local/bin/api"]
     expose:
       - "8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}
+      - HTTP_PORT=:8000
+      - DATABASE_URL=postgres://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}?sslmode=disable
       - REDIS_URL=redis://redis:6379
       - MINIO_ENDPOINT=${MINIO_ENDPOINT:-minio:9000}
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
@@ -84,25 +99,22 @@ services:
       - SECRET_KEY=${SECRET_KEY}
       - INVITE_CODE_SECRET_KEY=${INVITE_CODE_SECRET_KEY}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
-      - CORS_ORIGINS=${CORS_ORIGINS}
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
       - B2C_SERVICE_API_KEY=${B2C_SERVICE_API_KEY}
+      - CLUSTERING_GRPC_ADDR=clustering-worker:50051
     depends_on:
-      migrations:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
         condition: service_healthy
       redis:
         condition: service_healthy
+      clustering-worker:
+        condition: service_started
     healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')",
-        ]
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8000/health"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -135,38 +147,64 @@ services:
       - app_network
 
   outbox-worker:
-    image: ghcr.io/lama189/viridi-sfa-app:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.api
     container_name: viridi_outbox_worker
-    command: python -m app.workers.outbox.runner
+    command: ["/usr/local/bin/worker", "-mode=outbox"]
     environment:
-      DATABASE_URL: postgresql+asyncpg://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}
-      RABBITMQ_URL: ${RABBITMQ_URL}
-      REDIS_URL: redis://redis:6379
+      - DATABASE_URL=postgres://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}?sslmode=disable
+      - RABBITMQ_URL=${RABBITMQ_URL}
     depends_on:
-      migrations:
-        condition: service_completed_successfully
+      web:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       postgres:
         condition: service_healthy
-      redis:
+    restart: unless-stopped
+    networks:
+      - app_network
+
+  order-events-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: viridi_order_events_worker
+    command: ["/usr/local/bin/worker", "-mode=order-events"]
+    environment:
+      - DATABASE_URL=postgres://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}?sslmode=disable
+      - RABBITMQ_URL=${RABBITMQ_URL}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - FIREBASE_CREDENTIALS_PATH=${FIREBASE_CREDENTIALS_PATH:-}
+    depends_on:
+      web:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
     restart: unless-stopped
     networks:
       - app_network
 
   route-scheduler-worker:
-    image: ghcr.io/lama189/viridi-sfa-app:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.api
     container_name: viridi_route_scheduler_worker
-    command: python -m app.workers.route_scheluder.runner
+    command: ["/usr/local/bin/worker", "-mode=route-scheduler"]
     environment:
-      DATABASE_URL: postgresql+asyncpg://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}
-      TZ: Asia/Tashkent
+      - DATABASE_URL=postgres://${APP__DB__USER}:${APP__DB__PASSWORD}@postgres:5432/${APP__DB__NAME}?sslmode=disable
+      - CLUSTERING_GRPC_ADDR=clustering-worker:50051
+      - TZ=Asia/Tashkent
     depends_on:
-      migrations:
-        condition: service_completed_successfully
+      web:
+        condition: service_healthy
       postgres:
         condition: service_healthy
+      clustering-worker:
+        condition: service_started
     restart: unless-stopped
     networks:
       - app_network

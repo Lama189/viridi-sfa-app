@@ -43,45 +43,45 @@ func (v VisitsDatesDTO) ToWeekdays() []domain.Weekday {
 }
 
 type CreateRetailPointDTO struct {
-	Name            string
-	Address         string
-	LegalName       *string
-	ClientType      domain.ClientType
-	Landmark        *string
-	ContactPerson   *string
-	PhoneNumber     *string
-	INN             *string
-	CheckingAccount *string
-	BankName        *string
-	MFO             *string
-	OKED            *string
-	Latitude        *decimal.Decimal
-	Longitude       *decimal.Decimal
-	PhotoID         *uuid.UUID
-	Visits          VisitsDatesDTO
+	Name            string            `json:"name"`
+	Address         string            `json:"address"`
+	LegalName       *string           `json:"legal_name"`
+	ClientType      domain.ClientType `json:"client_type"`
+	Landmark        *string           `json:"landmark"`
+	ContactPerson   *string           `json:"contact_person"`
+	PhoneNumber     *string           `json:"phone_number"`
+	INN             *string           `json:"inn"`
+	CheckingAccount *string           `json:"checking_account"`
+	BankName        *string           `json:"bank_name"`
+	MFO             *string           `json:"mfo"`
+	OKED            *string           `json:"oked"`
+	Latitude        *decimal.Decimal  `json:"latitude"`
+	Longitude       *decimal.Decimal  `json:"longitude"`
+	PhotoID         *uuid.UUID        `json:"photo_id"`
+	Visits          VisitsDatesDTO    `json:"visits"`
 }
 
 type UpdateRetailPointDTO struct {
-	Name            *string
-	LegalName       *string
-	ClientType      *domain.ClientType
-	Address         *string
-	Landmark        *string
-	ContactPerson   *string
-	PhoneNumber     *string
-	INN             *string
-	CheckingAccount *string
-	BankName        *string
-	MFO             *string
-	OKED            *string
-	Latitude        *decimal.Decimal
-	Longitude       *decimal.Decimal
-	PhotoID         *uuid.UUID
-	Visits          *VisitsDatesDTO
-	IsActive        *bool
+	Name            *string            `json:"name"`
+	LegalName       *string            `json:"legal_name"`
+	ClientType      *domain.ClientType `json:"client_type"`
+	Address         *string            `json:"address"`
+	Landmark        *string            `json:"landmark"`
+	ContactPerson   *string            `json:"contact_person"`
+	PhoneNumber     *string            `json:"phone_number"`
+	INN             *string            `json:"inn"`
+	CheckingAccount *string            `json:"checking_account"`
+	BankName        *string            `json:"bank_name"`
+	MFO             *string            `json:"mfo"`
+	OKED            *string            `json:"oked"`
+	Latitude        *decimal.Decimal   `json:"latitude"`
+	Longitude       *decimal.Decimal   `json:"longitude"`
+	PhotoID         *uuid.UUID         `json:"photo_id"`
+	Visits          *VisitsDatesDTO    `json:"visits"`
+	IsActive        *bool              `json:"is_active"`
 }
 
 type RetailPointWithCode struct {
-	RetailPoint *domain.RetailPoint
-	InviteCode  string
+	RetailPoint *domain.RetailPoint `json:"retail_point"`
+	InviteCode  string              `json:"invite_code"`
 }

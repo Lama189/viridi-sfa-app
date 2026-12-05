@@ -43,30 +43,30 @@ type Manager interface {
 // Read models returned by specialized queries
 
 type RetailPointDebtor struct {
-	RetailPoint *domain.RetailPointShort
-	TotalDebt   decimal.Decimal
-	DebtsCount  int
-	Debts       []*domain.VisitDebt
+	RetailPoint *domain.RetailPointShort `json:"retail_point"`
+	TotalDebt   decimal.Decimal          `json:"total_debt"`
+	DebtsCount  int                      `json:"debts_count"`
+	Debts       []*domain.VisitDebt      `json:"debts"`
 }
 
 type StockSummary struct {
-	Warehouse         *domain.WarehouseShort
-	Quantity          int
-	ReservedQuantity  int
-	AvailableQuantity int
+	Warehouse         *domain.WarehouseShort `json:"warehouse"`
+	Quantity          int                    `json:"quantity"`
+	ReservedQuantity  int                    `json:"reserved_quantity"`
+	AvailableQuantity int                    `json:"available_quantity"`
 }
 
 type ProductWithStock struct {
-	ID         uuid.UUID
-	Name       string
-	SKU        *string
-	Price      decimal.Decimal
-	Volume     decimal.Decimal
-	Weight     decimal.Decimal
-	ItemsInBox int
-	Category   *domain.Category
-	PhotoID    *uuid.UUID
-	Stock      *StockSummary
+	ID         uuid.UUID        `json:"id"`
+	Name       string           `json:"name"`
+	SKU        *string          `json:"sku,omitempty"`
+	Price      decimal.Decimal  `json:"price"`
+	Volume     decimal.Decimal  `json:"volume"`
+	Weight     decimal.Decimal  `json:"weight"`
+	ItemsInBox int              `json:"items_in_box"`
+	Category   *domain.Category `json:"category"`
+	PhotoID    *uuid.UUID       `json:"photo_id,omitempty"`
+	Stock      *StockSummary    `json:"stock,omitempty"`
 }
 
 // Repository interfaces

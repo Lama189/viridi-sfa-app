@@ -7,48 +7,48 @@ import (
 )
 
 type CreateProductDTO struct {
-	CategoryID uuid.UUID
-	Name       string
-	SKU        *string
-	PhotoID    *uuid.UUID
-	Price      decimal.Decimal
-	Volume     decimal.Decimal
-	Weight     decimal.Decimal
-	ItemsInBox int
+	CategoryID uuid.UUID       `json:"category_id"`
+	Name       string          `json:"name"`
+	SKU        *string         `json:"sku"`
+	PhotoID    *uuid.UUID      `json:"photo_id"`
+	Price      decimal.Decimal `json:"price"`
+	Volume     decimal.Decimal `json:"volume"`
+	Weight     decimal.Decimal `json:"weight"`
+	ItemsInBox int             `json:"items_in_box"`
 }
 
 type UpdateProductDTO struct {
-	CategoryID *uuid.UUID
-	Name       *string
-	SKU        *string
-	PhotoID    *uuid.UUID
-	Price      *decimal.Decimal
-	Volume     *decimal.Decimal
-	Weight     *decimal.Decimal
-	ItemsInBox *int
-	IsActive   *bool
+	CategoryID *uuid.UUID       `json:"category_id"`
+	Name       *string          `json:"name"`
+	SKU        *string          `json:"sku"`
+	PhotoID    *uuid.UUID       `json:"photo_id"`
+	Price      *decimal.Decimal `json:"price"`
+	Volume     *decimal.Decimal `json:"volume"`
+	Weight     *decimal.Decimal `json:"weight"`
+	ItemsInBox *int             `json:"items_in_box"`
+	IsActive   *bool            `json:"is_active"`
 }
 
 type StockOperationDTO struct {
-	WarehouseID   uuid.UUID
-	ProductID     uuid.UUID
-	Quantity      int
-	ActorType     domain.TransactionActorType
-	ReferenceType domain.StockReferenceType
-	ReferenceID   *uuid.UUID
-	CreatedByID   *uuid.UUID
+	WarehouseID   uuid.UUID                   `json:"warehouse_id"`
+	ProductID     uuid.UUID                   `json:"product_id"`
+	Quantity      int                         `json:"quantity"`
+	ActorType     domain.TransactionActorType `json:"actor_type"`
+	ReferenceType domain.StockReferenceType   `json:"reference_type"`
+	ReferenceID   *uuid.UUID                  `json:"reference_id"`
+	CreatedByID   *uuid.UUID                  `json:"created_by_id"`
 }
 
 type StockBatchItemDTO struct {
-	ProductID uuid.UUID
-	Quantity  int
+	ProductID uuid.UUID `json:"product_id"`
+	Quantity  int       `json:"quantity"`
 }
 
 type StockBatchOperationDTO struct {
-	WarehouseID   uuid.UUID
-	Items         []StockBatchItemDTO
-	ActorType     domain.TransactionActorType
-	ReferenceType domain.StockReferenceType
-	ReferenceID   uuid.UUID
-	CreatedByID   *uuid.UUID
+	WarehouseID   uuid.UUID                   `json:"warehouse_id"`
+	Items         []StockBatchItemDTO         `json:"items"`
+	ActorType     domain.TransactionActorType `json:"actor_type"`
+	ReferenceType domain.StockReferenceType   `json:"reference_type"`
+	ReferenceID   uuid.UUID                   `json:"reference_id"`
+	CreatedByID   *uuid.UUID                  `json:"created_by_id"`
 }

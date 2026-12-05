@@ -8,11 +8,11 @@ import (
 )
 
 type Stock struct {
-	WarehouseID      uuid.UUID
-	ProductID        uuid.UUID
-	Quantity         int
-	ReservedQuantity int
-	UpdatedAt        time.Time
+	WarehouseID      uuid.UUID `json:"warehouse_id"`
+	ProductID        uuid.UUID `json:"product_id"`
+	Quantity         int       `json:"quantity"`
+	ReservedQuantity int       `json:"reserved_quantity"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 func NewStock(warehouseID, productID uuid.UUID, quantity, reservedQuantity int) (*Stock, error) {
@@ -123,16 +123,16 @@ func (s *Stock) touch() {
 }
 
 type StockTransaction struct {
-	ID              uuid.UUID
-	WarehouseID     uuid.UUID
-	ProductID       uuid.UUID
-	QuantityDelta   int
-	TransactionType StockTransactionType
-	ReferenceType   StockReferenceType
-	ReferenceID     uuid.UUID
-	ActorType       TransactionActorType
-	CreatedByID     *uuid.UUID
-	CreatedAt       time.Time
+	ID              uuid.UUID            `json:"id"`
+	WarehouseID     uuid.UUID            `json:"warehouse_id"`
+	ProductID       uuid.UUID            `json:"product_id"`
+	QuantityDelta   int                  `json:"quantity_delta"`
+	TransactionType StockTransactionType `json:"transaction_type"`
+	ReferenceType   StockReferenceType   `json:"reference_type"`
+	ReferenceID     uuid.UUID            `json:"reference_id"`
+	ActorType       TransactionActorType `json:"actor_type"`
+	CreatedByID     *uuid.UUID           `json:"created_by_id,omitempty"`
+	CreatedAt       time.Time            `json:"created_at"`
 }
 
 func NewStockTransaction(

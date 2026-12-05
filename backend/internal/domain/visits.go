@@ -9,12 +9,12 @@ import (
 )
 
 type Visit struct {
-	ID            uuid.UUID
-	EmployeeID    uuid.UUID
-	RetailPointID uuid.UUID
-	Status        VisitStatus
-	StartedAt     *time.Time
-	FinishedAt    *time.Time
+	ID            uuid.UUID   `json:"id"`
+	EmployeeID    uuid.UUID   `json:"employee_id"`
+	RetailPointID uuid.UUID   `json:"retail_point_id"`
+	Status        VisitStatus `json:"status"`
+	StartedAt     *time.Time  `json:"started_at,omitempty"`
+	FinishedAt    *time.Time  `json:"finished_at,omitempty"`
 }
 
 func NewVisit(employeeID, retailPointID uuid.UUID) *Visit {
@@ -80,11 +80,11 @@ func (v *Visit) CanAddDebt() bool {
 }
 
 type VisitDebt struct {
-	ID        uuid.UUID
-	VisitID   uuid.UUID
-	Amount    decimal.Decimal
-	Comment   *string
-	CreatedAt time.Time
+	ID        uuid.UUID       `json:"id"`
+	VisitID   uuid.UUID       `json:"visit_id"`
+	Amount    decimal.Decimal `json:"amount"`
+	Comment   *string         `json:"comment,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
 }
 
 func NewVisitDebt(visitID uuid.UUID, amount decimal.Decimal, comment *string) (*VisitDebt, error) {
@@ -113,10 +113,10 @@ func (d *VisitDebt) ChangeComment(comment *string) {
 }
 
 type VisitMedia struct {
-	ID        uuid.UUID
-	VisitID   uuid.UUID
-	MediaID   uuid.UUID
-	CreatedAt time.Time
+	ID        uuid.UUID `json:"id"`
+	VisitID   uuid.UUID `json:"visit_id"`
+	MediaID   uuid.UUID `json:"media_id"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 func NewVisitMedia(visitID, mediaID uuid.UUID) *VisitMedia {
@@ -129,18 +129,18 @@ func NewVisitMedia(visitID, mediaID uuid.UUID) *VisitMedia {
 }
 
 type VisitDetails struct {
-	Visit       *Visit
-	RetailPoint *RetailPoint
-	Debts       []*VisitDebt
-	Media       []*VisitMedia
+	Visit       *Visit        `json:"visit"`
+	RetailPoint *RetailPoint  `json:"retail_point"`
+	Debts       []*VisitDebt  `json:"debts"`
+	Media       []*VisitMedia `json:"media"`
 }
 
 type VisitPlanItem struct {
-	ID            uuid.UUID
-	VisitPlanID   uuid.UUID
-	RetailPointID uuid.UUID
-	Order         int
-	Status        VisitPlanItemStatus
+	ID            uuid.UUID           `json:"id"`
+	VisitPlanID   uuid.UUID           `json:"visit_plan_id"`
+	RetailPointID uuid.UUID           `json:"retail_point_id"`
+	Order         int                 `json:"order"`
+	Status        VisitPlanItemStatus `json:"status"`
 }
 
 func NewVisitPlanItem(visitPlanID, retailPointID uuid.UUID, order int) (*VisitPlanItem, error) {
@@ -157,11 +157,11 @@ func NewVisitPlanItem(visitPlanID, retailPointID uuid.UUID, order int) (*VisitPl
 }
 
 type VisitPlan struct {
-	ID         uuid.UUID
-	EmployeeID uuid.UUID
-	PlanDate   time.Time
-	Status     VisitPlanStatus
-	Items      []*VisitPlanItem
+	ID         uuid.UUID        `json:"id"`
+	EmployeeID uuid.UUID        `json:"employee_id"`
+	PlanDate   time.Time        `json:"plan_date"`
+	Status     VisitPlanStatus  `json:"status"`
+	Items      []*VisitPlanItem `json:"items"`
 }
 
 func NewVisitPlan(employeeID uuid.UUID, planDate time.Time) *VisitPlan {

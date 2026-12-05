@@ -8,15 +8,15 @@ import (
 )
 
 type MediaFile struct {
-	ID                  uuid.UUID
-	Bucket              string
-	OriginalObjectName  string
-	ThumbnailObjectName *string
-	ContentType         string
-	Size                int64
-	OriginalFilename    *string
-	UploadedBy          uuid.UUID
-	CreatedAt           time.Time
+	ID                  uuid.UUID `json:"id"`
+	Bucket              string    `json:"bucket"`
+	OriginalObjectName  string    `json:"original_object_name"`
+	ThumbnailObjectName *string   `json:"thumbnail_object_name,omitempty"`
+	ContentType         string    `json:"content_type"`
+	Size                int64     `json:"size"`
+	OriginalFilename    *string   `json:"original_filename,omitempty"`
+	UploadedBy          uuid.UUID `json:"uploaded_by"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 func NewMediaFile(
@@ -39,15 +39,15 @@ func NewMediaFile(
 }
 
 type Notification struct {
-	ID               uuid.UUID
-	EmployeeID       uuid.UUID
-	Title            string
-	Body             string
-	NotificationType string
-	Payload          map[string]any
-	IsRead           bool
-	CreatedAt        time.Time
-	ReadAt           *time.Time
+	ID               uuid.UUID      `json:"id"`
+	EmployeeID       uuid.UUID      `json:"employee_id"`
+	Title            string         `json:"title"`
+	Body             string         `json:"body"`
+	NotificationType string         `json:"notification_type"`
+	Payload          map[string]any `json:"payload"`
+	IsRead           bool           `json:"is_read"`
+	CreatedAt        time.Time      `json:"created_at"`
+	ReadAt           *time.Time     `json:"read_at,omitempty"`
 }
 
 func NewNotification(
@@ -80,12 +80,12 @@ func (n *Notification) MarkAsRead() {
 }
 
 type EmployeeDevice struct {
-	ID         uuid.UUID
-	EmployeeID uuid.UUID
-	FCMToken   string
-	DeviceType string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID         uuid.UUID `json:"id"`
+	EmployeeID uuid.UUID `json:"employee_id"`
+	FCMToken   string    `json:"fcm_token"`
+	DeviceType string    `json:"device_type"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 func NewEmployeeDevice(employeeID uuid.UUID, fcmToken, deviceType string) *EmployeeDevice {

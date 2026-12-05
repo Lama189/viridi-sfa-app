@@ -5,7 +5,7 @@ import grpc
 from territories.v1 import clustering_pb2 as territories_dot_v1_dot_clustering__pb2
 
 
-class TerritoryClusteringServiceStub:
+class TerritoryClusteringServiceStub(object):
     """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
@@ -21,7 +21,7 @@ class TerritoryClusteringServiceStub:
                 _registered_method=True)
 
 
-class TerritoryClusteringServiceServicer:
+class TerritoryClusteringServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
 
     def BuildClusters(self, request, context):
@@ -46,7 +46,7 @@ def add_TerritoryClusteringServiceServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class TerritoryClusteringService:
+class TerritoryClusteringService(object):
     """Missing associated documentation comment in .proto file."""
 
     @staticmethod

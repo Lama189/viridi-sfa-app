@@ -6,10 +6,10 @@ import (
 )
 
 type Warehouse struct {
-	ID       uuid.UUID
-	Name     string
-	Address  *string
-	IsActive bool
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Address  *string   `json:"address,omitempty"`
+	IsActive bool      `json:"is_active"`
 }
 
 func NewWarehouse(name string, address *string) *Warehouse {
@@ -22,9 +22,9 @@ func NewWarehouse(name string, address *string) *Warehouse {
 }
 
 type Category struct {
-	ID       uuid.UUID
-	Name     string
-	IsActive bool
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	IsActive bool      `json:"is_active"`
 }
 
 func NewCategory(name string) *Category {
@@ -36,16 +36,16 @@ func NewCategory(name string) *Category {
 }
 
 type Product struct {
-	ID         uuid.UUID
-	CategoryID uuid.UUID
-	Name       string
-	SKU        *string
-	PhotoID    *uuid.UUID
-	Price      decimal.Decimal
-	Volume     decimal.Decimal
-	Weight     decimal.Decimal
-	ItemsInBox int
-	IsActive   bool
+	ID         uuid.UUID       `json:"id"`
+	CategoryID uuid.UUID       `json:"category_id"`
+	Name       string          `json:"name"`
+	SKU        *string         `json:"sku,omitempty"`
+	PhotoID    *uuid.UUID      `json:"photo_id,omitempty"`
+	Price      decimal.Decimal `json:"price"`
+	Volume     decimal.Decimal `json:"volume"`
+	Weight     decimal.Decimal `json:"weight"`
+	ItemsInBox int             `json:"items_in_box"`
+	IsActive   bool            `json:"is_active"`
 }
 
 func NewProduct(

@@ -1,6 +1,6 @@
 module github.com/Lama189/viridi-sfa-app/backend
 
-go 1.27.4
+go 1.26.0
 
 require (
 	firebase.google.com/go/v4 v4.23.0

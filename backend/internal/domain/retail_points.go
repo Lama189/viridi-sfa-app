@@ -10,27 +10,27 @@ import (
 )
 
 type RetailPoint struct {
-	ID                  uuid.UUID
-	Name                string
-	LegalName           *string
-	ClientType          ClientType
-	Address             string
-	Landmark            *string
-	ContactPerson       *string
-	PhoneNumber         *string
-	INN                 *string
-	CheckingAccount     *string
-	BankName            *string
-	MFO                 *string
-	OKED                *string
-	Latitude            *decimal.Decimal
-	Longitude           *decimal.Decimal
-	PhotoID             *uuid.UUID
-	CreatedByEmployeeID *uuid.UUID
-	IsActive            bool
-	TotalDebt           decimal.Decimal
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	ID                  uuid.UUID        `json:"id"`
+	Name                string           `json:"name"`
+	LegalName           *string          `json:"legal_name,omitempty"`
+	ClientType          ClientType       `json:"client_type"`
+	Address             string           `json:"address"`
+	Landmark            *string          `json:"landmark,omitempty"`
+	ContactPerson       *string          `json:"contact_person,omitempty"`
+	PhoneNumber         *string          `json:"phone_number,omitempty"`
+	INN                 *string          `json:"inn,omitempty"`
+	CheckingAccount     *string          `json:"checking_account,omitempty"`
+	BankName            *string          `json:"bank_name,omitempty"`
+	MFO                 *string          `json:"mfo,omitempty"`
+	OKED                *string          `json:"oked,omitempty"`
+	Latitude            *decimal.Decimal `json:"latitude,omitempty"`
+	Longitude           *decimal.Decimal `json:"longitude,omitempty"`
+	PhotoID             *uuid.UUID       `json:"photo_id,omitempty"`
+	CreatedByEmployeeID *uuid.UUID       `json:"created_by_employee_id,omitempty"`
+	IsActive            bool             `json:"is_active"`
+	TotalDebt           decimal.Decimal  `json:"total_debt"`
+	CreatedAt           time.Time        `json:"created_at"`
+	UpdatedAt           time.Time        `json:"updated_at"`
 }
 
 func NewRetailPoint(name, address string, clientType ClientType) (*RetailPoint, error) {
@@ -101,15 +101,15 @@ func (r *BulkCreateRetailPointsResult) CreatedCount() int {
 }
 
 type RetailPointDetails struct {
-	RetailPoint *RetailPoint
-	Orders      []*Order
-	Debts       []*VisitDebt
+	RetailPoint *RetailPoint `json:"retail_point"`
+	Orders      []*Order     `json:"orders"`
+	Debts       []*VisitDebt `json:"debts"`
 }
 
 type RetailPointAssignment struct {
-	ID            uuid.UUID
-	RetailPointID uuid.UUID
-	EmployeeID    *uuid.UUID
+	ID            uuid.UUID  `json:"id"`
+	RetailPointID uuid.UUID  `json:"retail_point_id"`
+	EmployeeID    *uuid.UUID `json:"employee_id,omitempty"`
 }
 
 func NewRetailPointAssignment(retailPointID uuid.UUID, employeeID *uuid.UUID) *RetailPointAssignment {
@@ -133,10 +133,10 @@ func (a *RetailPointAssignment) IsAssigned() bool {
 }
 
 type RetailPointMember struct {
-	ID            uuid.UUID
-	RetailPointID uuid.UUID
-	ClientID      uuid.UUID
-	CreatedAt     time.Time
+	ID            uuid.UUID `json:"id"`
+	RetailPointID uuid.UUID `json:"retail_point_id"`
+	ClientID      uuid.UUID `json:"client_id"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 func NewRetailPointMember(retailPointID, clientID uuid.UUID) *RetailPointMember {

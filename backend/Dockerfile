@@ -13,7 +13,7 @@ COPY backend/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/api ./cmd/api && \
     CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/worker ./cmd/worker
 
-FROM alpine:3.21
+FROM alpine:3.20
 
 RUN apk add --no-cache ca-certificates tzdata
 

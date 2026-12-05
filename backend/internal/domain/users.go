@@ -7,26 +7,26 @@ import (
 )
 
 type User struct {
-	ID             uuid.UUID
-	Phone          string
-	FullName       string
-	PasswordHash   *string
-	Role           EmployeeRole
-	TelegramChatID *int64
-	IsActive       bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID             uuid.UUID    `json:"id"`
+	Phone          string       `json:"phone"`
+	FullName       string       `json:"full_name"`
+	PasswordHash   *string      `json:"-"`
+	Role           EmployeeRole `json:"role"`
+	TelegramChatID *int64       `json:"telegram_chat_id,omitempty"`
+	IsActive       bool         `json:"is_active"`
+	CreatedAt      time.Time    `json:"created_at"`
+	UpdatedAt      time.Time    `json:"updated_at"`
 }
 
 type Employee struct {
-	ID           uuid.UUID
-	Phone        string
-	PasswordHash string
-	FullName     string
-	Role         EmployeeRole
-	IsActive     bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID           uuid.UUID    `json:"id"`
+	Phone        string       `json:"phone"`
+	PasswordHash string       `json:"-"`
+	FullName     string       `json:"full_name"`
+	Role         EmployeeRole `json:"role"`
+	IsActive     bool         `json:"is_active"`
+	CreatedAt    time.Time    `json:"created_at"`
+	UpdatedAt    time.Time    `json:"updated_at"`
 }
 
 func NewEmployee(phone, passwordHash, fullName string, role EmployeeRole) *Employee {
@@ -47,14 +47,14 @@ func NewEmployee(phone, passwordHash, fullName string, role EmployeeRole) *Emplo
 }
 
 type Client struct {
-	ID             uuid.UUID
-	Phone          string
-	FullName       string
-	PasswordHash   *string
-	TelegramChatID *int64
-	IsActive       bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID             uuid.UUID `json:"id"`
+	Phone          string    `json:"phone"`
+	FullName       string    `json:"full_name"`
+	PasswordHash   *string   `json:"-"`
+	TelegramChatID *int64    `json:"telegram_chat_id,omitempty"`
+	IsActive       bool      `json:"is_active"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func NewClient(phone, fullName string, passwordHash *string, telegramChatID *int64) *Client {
@@ -72,11 +72,11 @@ func NewClient(phone, fullName string, passwordHash *string, telegramChatID *int
 }
 
 type AuthenticatedEmployee struct {
-	ID       uuid.UUID
-	Phone    string
-	FullName string
-	Role     EmployeeRole
-	IsActive bool
+	ID       uuid.UUID    `json:"id"`
+	Phone    string       `json:"phone"`
+	FullName string       `json:"full_name"`
+	Role     EmployeeRole `json:"role"`
+	IsActive bool         `json:"is_active"`
 }
 
 func AuthenticatedEmployeeFromEntity(e *Employee) *AuthenticatedEmployee {
@@ -90,11 +90,11 @@ func AuthenticatedEmployeeFromEntity(e *Employee) *AuthenticatedEmployee {
 }
 
 type AuthenticatedClient struct {
-	ID             uuid.UUID
-	Phone          string
-	FullName       string
-	IsActive       bool
-	TelegramChatID *int64
+	ID             uuid.UUID `json:"id"`
+	Phone          string    `json:"phone"`
+	FullName       string    `json:"full_name"`
+	IsActive       bool      `json:"is_active"`
+	TelegramChatID *int64    `json:"telegram_chat_id,omitempty"`
 }
 
 func AuthenticatedClientFromEntity(c *Client) *AuthenticatedClient {

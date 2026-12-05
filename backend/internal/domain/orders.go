@@ -9,37 +9,37 @@ import (
 )
 
 type RetailPointShort struct {
-	ID      uuid.UUID
-	Name    string
-	Address string
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Address string    `json:"address"`
 }
 
 type WarehouseShort struct {
-	ID   uuid.UUID
-	Name string
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 }
 
 type UserShort struct {
-	ID       uuid.UUID
-	FullName string
+	ID       uuid.UUID `json:"id"`
+	FullName string    `json:"full_name"`
 }
 
 type ProductShort struct {
-	ID            uuid.UUID
-	Name          string
-	Code          *string
-	UnitOfMeasure *string
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	Code          *string   `json:"code,omitempty"`
+	UnitOfMeasure *string   `json:"unit_of_measure,omitempty"`
 }
 
 type OrderItem struct {
-	ID           uuid.UUID
-	OrderID      uuid.UUID
-	ProductID    uuid.UUID
-	Quantity     int
-	PriceAtOrder decimal.Decimal
-	TotalVolume  decimal.Decimal
-	ProductName  *string
-	Product      *ProductShort
+	ID           uuid.UUID       `json:"id"`
+	OrderID      uuid.UUID       `json:"order_id"`
+	ProductID    uuid.UUID       `json:"product_id"`
+	Quantity     int             `json:"quantity"`
+	PriceAtOrder decimal.Decimal `json:"price_at_order"`
+	TotalVolume  decimal.Decimal `json:"total_volume"`
+	ProductName  *string         `json:"product_name,omitempty"`
+	Product      *ProductShort   `json:"product,omitempty"`
 }
 
 func NewOrderItem(orderID, productID uuid.UUID, quantity int, priceAtOrder, totalVolume decimal.Decimal) (*OrderItem, error) {
@@ -67,24 +67,24 @@ func (i *OrderItem) TotalPrice() decimal.Decimal {
 }
 
 type Order struct {
-	ID                  uuid.UUID
-	WarehouseID         uuid.UUID
-	CreatedByID         uuid.UUID
-	RetailPointID       uuid.UUID
-	SourceVisitID       *uuid.UUID
-	PlannedVisitID      *uuid.UUID
-	PlannedDeliveryDate *time.Time
-	DeliveryAgentName   *string
-	ActualVisitID       *uuid.UUID
-	Status              OrderStatus
-	TotalAmount         decimal.Decimal
-	TotalVolume         decimal.Decimal
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-	Items               []*OrderItem
-	RetailPoint         *RetailPointShort
-	Warehouse           *WarehouseShort
-	CreatedBy           *UserShort
+	ID                  uuid.UUID         `json:"id"`
+	WarehouseID         uuid.UUID         `json:"warehouse_id"`
+	CreatedByID         uuid.UUID         `json:"created_by_id"`
+	RetailPointID       uuid.UUID         `json:"retail_point_id"`
+	SourceVisitID       *uuid.UUID        `json:"source_visit_id,omitempty"`
+	PlannedVisitID      *uuid.UUID        `json:"planned_visit_id,omitempty"`
+	PlannedDeliveryDate *time.Time        `json:"planned_delivery_date,omitempty"`
+	DeliveryAgentName   *string           `json:"delivery_agent_name,omitempty"`
+	ActualVisitID       *uuid.UUID        `json:"actual_visit_id,omitempty"`
+	Status              OrderStatus       `json:"status"`
+	TotalAmount         decimal.Decimal   `json:"total_amount"`
+	TotalVolume         decimal.Decimal   `json:"total_volume"`
+	CreatedAt           time.Time         `json:"created_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
+	Items               []*OrderItem      `json:"items"`
+	RetailPoint         *RetailPointShort `json:"retail_point,omitempty"`
+	Warehouse           *WarehouseShort   `json:"warehouse,omitempty"`
+	CreatedBy           *UserShort        `json:"created_by,omitempty"`
 }
 
 func NewOrder(warehouseID, createdByID, retailPointID uuid.UUID, sourceVisitID *uuid.UUID) *Order {

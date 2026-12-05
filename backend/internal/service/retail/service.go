@@ -85,14 +85,14 @@ func (s *Service) CreateRetailPoint(ctx context.Context, createdByEmployeeID uui
 			return err
 		}
 
-		res = &RetailPointWithCode{RetailPoint: rp, InviteCode: rawCode}
+		res = &RetailPointWithCode{RetailPoint: toOutputRetailPointDTO(rp), InviteCode: rawCode}
 		return nil
 	})
 	metrics.ObserveOperation("retail_point", "create", start, err)
 	return res, err
 }
 
-func (s *Service) BulkCreateRetailPoints(ctx context.Context, createdByEmployeeID uuid.UUID, items []CreateRetailPointDTO) ([]*domain.RetailPoint, error) {
+func (s *Service) BulkCreateRetailPoints(ctx context.Context, createdByEmployeeID uuid.UUID, items []CreateRetailPointDTO) ([]*RetailPointOutputDTO, error) {
 	if len(items) == 0 {
 		return nil, domain.ErrBulkCreateRetailPointsRequestEmpty
 	}
@@ -160,10 +160,13 @@ func (s *Service) BulkCreateRetailPoints(ctx context.Context, createdByEmployeeI
 		created = rps
 		return nil
 	})
-	return created, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputRetailPointDTOs(created), nil
 }
 
-func (s *Service) GetRetailPoint(ctx context.Context, id uuid.UUID) (*domain.RetailPoint, error) {
+func (s *Service) GetRetailPoint(ctx context.Context, id uuid.UUID) (*RetailPointOutputDTO, error) {
 	var res *domain.RetailPoint
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		rp, err := u.RetailPoints().GetByID(ctx, id)
@@ -176,10 +179,10 @@ func (s *Service) GetRetailPoint(ctx context.Context, id uuid.UUID) (*domain.Ret
 		res = rp
 		return nil
 	})
-	return res, err
+	return toOutputRetailPointDTO(res), err
 }
 
-func (s *Service) GetRetailPointDetails(ctx context.Context, id uuid.UUID) (*domain.RetailPointDetails, error) {
+func (s *Service) GetRetailPointDetails(ctx context.Context, id uuid.UUID) (*RetailPointDetailsOutputDTO, error) {
 	var res *domain.RetailPointDetails
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		d, err := u.RetailPoints().GetDetailsByID(ctx, id)
@@ -192,10 +195,10 @@ func (s *Service) GetRetailPointDetails(ctx context.Context, id uuid.UUID) (*dom
 		res = d
 		return nil
 	})
-	return res, err
+	return toOutputRetailPointDetailsDTO(res), err
 }
 
-func (s *Service) ListRetailPoints(ctx context.Context, onlyActive bool) ([]*domain.RetailPoint, error) {
+func (s *Service) ListRetailPoints(ctx context.Context, onlyActive bool) ([]*RetailPointOutputDTO, error) {
 	var res []*domain.RetailPoint
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPoints().ListAll(ctx, onlyActive)
@@ -205,10 +208,13 @@ func (s *Service) ListRetailPoints(ctx context.Context, onlyActive bool) ([]*dom
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputRetailPointDTOs(res), nil
 }
 
-func (s *Service) ListRetailPointsByEmployee(ctx context.Context, employeeID uuid.UUID, onlyActive bool) ([]*domain.RetailPoint, error) {
+func (s *Service) ListRetailPointsByEmployee(ctx context.Context, employeeID uuid.UUID, onlyActive bool) ([]*RetailPointOutputDTO, error) {
 	var res []*domain.RetailPoint
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPoints().ListByEmployee(ctx, employeeID, onlyActive)
@@ -218,10 +224,13 @@ func (s *Service) ListRetailPointsByEmployee(ctx context.Context, employeeID uui
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputRetailPointDTOs(res), nil
 }
 
-func (s *Service) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*uow.RetailPointDebtor, error) {
+func (s *Service) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*RetailPointDebtorOutputDTO, error) {
 	var res []*uow.RetailPointDebtor
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPoints().ListDebtors(ctx, employeeID, limit, offset)
@@ -231,10 +240,13 @@ func (s *Service) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit,
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputRetailPointDebtorDTOs(res), nil
 }
 
-func (s *Service) UpdateRetailPoint(ctx context.Context, id uuid.UUID, dto UpdateRetailPointDTO) (*domain.RetailPoint, error) {
+func (s *Service) UpdateRetailPoint(ctx context.Context, id uuid.UUID, dto UpdateRetailPointDTO) (*RetailPointOutputDTO, error) {
 	start := time.Now()
 	var res *domain.RetailPoint
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -313,7 +325,7 @@ func (s *Service) UpdateRetailPoint(ctx context.Context, id uuid.UUID, dto Updat
 		return nil
 	})
 	metrics.ObserveOperation("retail_point", "update", start, err)
-	return res, err
+	return toOutputRetailPointDTO(res), err
 }
 
 func (s *Service) DeleteRetailPoint(ctx context.Context, id uuid.UUID) error {
@@ -331,14 +343,14 @@ func (s *Service) DeleteRetailPoint(ctx context.Context, id uuid.UUID) error {
 
 // --- Assignments ---
 
-func (s *Service) AssignEmployee(ctx context.Context, retailPointID, employeeID uuid.UUID) (*domain.RetailPointAssignment, error) {
+func (s *Service) AssignEmployee(ctx context.Context, retailPointID, employeeID uuid.UUID) (*RetailPointAssignmentOutputDTO, error) {
 	var res *domain.RetailPointAssignment
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		res_a, err := s.AssignEmployeeInTx(ctx, u, retailPointID, employeeID)
 		res = res_a
 		return err
 	})
-	return res, err
+	return toOutputRetailPointAssignmentDTO(res), err
 }
 
 func (s *Service) AssignEmployeeInTx(ctx context.Context, u uow.UnitOfWork, retailPointID, employeeID uuid.UUID) (*domain.RetailPointAssignment, error) {
@@ -411,7 +423,7 @@ func (s *Service) RegenerateInviteCode(ctx context.Context, retailPointID, emplo
 	return raw, err
 }
 
-func (s *Service) ActivateInviteCode(ctx context.Context, rawCode string, clientID uuid.UUID) (*domain.RetailPointMember, error) {
+func (s *Service) ActivateInviteCode(ctx context.Context, rawCode string, clientID uuid.UUID) (*RetailPointMemberOutputDTO, error) {
 	var member *domain.RetailPointMember
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		hash := s.sec.HashInviteCode(rawCode)
@@ -444,27 +456,33 @@ func (s *Service) ActivateInviteCode(ctx context.Context, rawCode string, client
 		member = m
 		return nil
 	})
-	return member, err
+	return toOutputRetailPointMemberDTO(member), err
 }
 
-func (s *Service) ListMembersByClient(ctx context.Context, clientID uuid.UUID) ([]*domain.RetailPointMember, error) {
+func (s *Service) ListMembersByClient(ctx context.Context, clientID uuid.UUID) ([]*RetailPointMemberOutputDTO, error) {
 	var res []*domain.RetailPointMember
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPointMembers().GetByClientID(ctx, clientID)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputRetailPointMemberDTOs(res), nil
 }
 
-func (s *Service) ListMembersByRetailPoint(ctx context.Context, retailPointID uuid.UUID) ([]*domain.RetailPointMember, error) {
+func (s *Service) ListMembersByRetailPoint(ctx context.Context, retailPointID uuid.UUID) ([]*RetailPointMemberOutputDTO, error) {
 	var res []*domain.RetailPointMember
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPointMembers().GetByRetailPoint(ctx, retailPointID)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputRetailPointMemberDTOs(res), nil
 }
 
 func (s *Service) RemoveMember(ctx context.Context, memberID uuid.UUID) error {

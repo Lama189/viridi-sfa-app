@@ -30,7 +30,7 @@ func NewService(uowManager uow.Manager, stocks *catalog.Service, logger *slog.Lo
 	}
 }
 
-func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType domain.TransactionActorType) (*domain.Order, error) {
+func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType domain.TransactionActorType) (*OrderOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -134,10 +134,10 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 		return nil
 	})
 	metrics.ObserveOperation("order", "create", start, err)
-	return res, err
+	return toOutputOrderDTO(res), err
 }
 
-func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
+func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderOutputDTO, error) {
 	var res *domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		o, err := u.Orders().GetByIDHydrated(ctx, id)
@@ -150,37 +150,46 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*domain.Order, er
 		res = o
 		return nil
 	})
-	return res, err
+	return toOutputOrderDTO(res), err
 }
 
-func (s *Service) ListOrders(ctx context.Context, statuses []domain.OrderStatus, limit, offset int) ([]*domain.Order, error) {
+func (s *Service) ListOrders(ctx context.Context, statuses []domain.OrderStatus, limit, offset int) ([]*OrderOutputDTO, error) {
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().List(ctx, statuses, limit, offset)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputOrderDTOs(res), nil
 }
 
-func (s *Service) ListOrdersByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+func (s *Service) ListOrdersByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*OrderOutputDTO, error) {
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().ListByClient(ctx, clientID, statuses)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputOrderDTOs(res), nil
 }
 
-func (s *Service) ListOrdersByRetailPoint(ctx context.Context, retailPointID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+func (s *Service) ListOrdersByRetailPoint(ctx context.Context, retailPointID uuid.UUID, statuses []domain.OrderStatus) ([]*OrderOutputDTO, error) {
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().ListByRetailPoint(ctx, retailPointID, statuses)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputOrderDTOs(res), nil
 }
 
 func (s *Service) TransitionOrderStatus(
@@ -189,7 +198,7 @@ func (s *Service) TransitionOrderStatus(
 	actorID uuid.UUID,
 	action string,
 	visitID *uuid.UUID,
-) (*domain.Order, error) {
+) (*OrderOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -292,7 +301,7 @@ func (s *Service) TransitionOrderStatus(
 		return nil
 	})
 	metrics.ObserveOperation("order", action, start, err)
-	return res, err
+	return toOutputOrderDTO(res), err
 }
 
 // --- B2C Integration ---

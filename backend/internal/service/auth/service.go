@@ -31,7 +31,7 @@ func NewService(uowManager uow.Manager, sec *security.Utils, botToken string, lo
 
 // --- Employees ---
 
-func (s *Service) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO) (*domain.Employee, error) {
+func (s *Service) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO) (*EmployeeOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Employee
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -57,10 +57,10 @@ func (s *Service) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO) (*d
 		return nil
 	})
 	metrics.ObserveOperation("employee", "create", start, err)
-	return res, err
+	return toOutputEmployeeDTO(res), err
 }
 
-func (s *Service) GetEmployee(ctx context.Context, id uuid.UUID) (*domain.Employee, error) {
+func (s *Service) GetEmployee(ctx context.Context, id uuid.UUID) (*EmployeeOutputDTO, error) {
 	var res *domain.Employee
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		emp, err := u.Employees().GetByID(ctx, id)
@@ -73,10 +73,10 @@ func (s *Service) GetEmployee(ctx context.Context, id uuid.UUID) (*domain.Employ
 		res = emp
 		return nil
 	})
-	return res, err
+	return toOutputEmployeeDTO(res), err
 }
 
-func (s *Service) ListEmployees(ctx context.Context, role *domain.EmployeeRole, onlyActive *bool) ([]*domain.Employee, error) {
+func (s *Service) ListEmployees(ctx context.Context, role *domain.EmployeeRole, onlyActive *bool) ([]*EmployeeOutputDTO, error) {
 	var res []*domain.Employee
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Employees().ListAll(ctx, role, onlyActive)
@@ -86,10 +86,13 @@ func (s *Service) ListEmployees(ctx context.Context, role *domain.EmployeeRole, 
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputEmployeeDTOs(res), nil
 }
 
-func (s *Service) UpdateEmployee(ctx context.Context, id uuid.UUID, dto UpdateEmployeeDTO) (*domain.Employee, error) {
+func (s *Service) UpdateEmployee(ctx context.Context, id uuid.UUID, dto UpdateEmployeeDTO) (*EmployeeOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Employee
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -136,7 +139,7 @@ func (s *Service) UpdateEmployee(ctx context.Context, id uuid.UUID, dto UpdateEm
 		return nil
 	})
 	metrics.ObserveOperation("employee", "update", start, err)
-	return res, err
+	return toOutputEmployeeDTO(res), err
 }
 
 func (s *Service) DeleteEmployee(ctx context.Context, id uuid.UUID) error {
@@ -183,7 +186,7 @@ func (s *Service) LoginEmployee(ctx context.Context, phone, password string) (*E
 	if err != nil {
 		return nil, err
 	}
-	return &EmployeeWithTokens{Employee: emp, Tokens: tokens}, nil
+	return &EmployeeWithTokens{Employee: toOutputEmployeeDTO(emp), Tokens: tokens}, nil
 }
 
 func (s *Service) RefreshEmployeeToken(ctx context.Context, refreshToken string) (*TokenPair, error) {
@@ -197,8 +200,18 @@ func (s *Service) RefreshEmployeeToken(ctx context.Context, refreshToken string)
 		return nil, domain.ErrUnauthorized
 	}
 
-	emp, err := s.GetEmployee(ctx, empID)
-	if err != nil {
+	var emp *domain.Employee
+	if err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		e, err := u.Employees().GetByID(ctx, empID)
+		if err != nil {
+			return err
+		}
+		if e == nil {
+			return domain.ErrEmployeeNotFound
+		}
+		emp = e
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if !emp.IsActive {
@@ -235,7 +248,7 @@ func (s *Service) issueEmployeeTokens(emp *domain.Employee) (TokenPair, error) {
 
 // --- Employee Devices ---
 
-func (s *Service) RegisterDevice(ctx context.Context, employeeID uuid.UUID, fcmToken, deviceType string) (*domain.EmployeeDevice, error) {
+func (s *Service) RegisterDevice(ctx context.Context, employeeID uuid.UUID, fcmToken, deviceType string) (*EmployeeDeviceOutputDTO, error) {
 	var res *domain.EmployeeDevice
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		dev := domain.NewEmployeeDevice(employeeID, fcmToken, deviceType)
@@ -245,7 +258,7 @@ func (s *Service) RegisterDevice(ctx context.Context, employeeID uuid.UUID, fcmT
 		res = dev
 		return nil
 	})
-	return res, err
+	return toOutputEmployeeDeviceDTO(res), err
 }
 
 func (s *Service) RemoveDevice(ctx context.Context, fcmToken string) error {
@@ -256,7 +269,7 @@ func (s *Service) RemoveDevice(ctx context.Context, fcmToken string) error {
 
 // --- Clients ---
 
-func (s *Service) CreateClient(ctx context.Context, dto CreateClientDTO) (*domain.Client, error) {
+func (s *Service) CreateClient(ctx context.Context, dto CreateClientDTO) (*ClientOutputDTO, error) {
 	var res *domain.Client
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		exists, err := u.Clients().ExistsByPhone(ctx, dto.Phone)
@@ -283,10 +296,10 @@ func (s *Service) CreateClient(ctx context.Context, dto CreateClientDTO) (*domai
 		res = c
 		return nil
 	})
-	return res, err
+	return toOutputClientDTO(res), err
 }
 
-func (s *Service) GetClient(ctx context.Context, id uuid.UUID) (*domain.Client, error) {
+func (s *Service) GetClient(ctx context.Context, id uuid.UUID) (*ClientOutputDTO, error) {
 	var res *domain.Client
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		c, err := u.Clients().GetByID(ctx, id)
@@ -299,10 +312,10 @@ func (s *Service) GetClient(ctx context.Context, id uuid.UUID) (*domain.Client, 
 		res = c
 		return nil
 	})
-	return res, err
+	return toOutputClientDTO(res), err
 }
 
-func (s *Service) GetClientByTelegramChatID(ctx context.Context, chatID int64) (*domain.Client, error) {
+func (s *Service) GetClientByTelegramChatID(ctx context.Context, chatID int64) (*ClientOutputDTO, error) {
 	var res *domain.Client
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		c, err := u.Clients().GetByTelegramChatID(ctx, chatID)
@@ -315,10 +328,10 @@ func (s *Service) GetClientByTelegramChatID(ctx context.Context, chatID int64) (
 		res = c
 		return nil
 	})
-	return res, err
+	return toOutputClientDTO(res), err
 }
 
-func (s *Service) ListClients(ctx context.Context, onlyActive bool) ([]*domain.Client, error) {
+func (s *Service) ListClients(ctx context.Context, onlyActive bool) ([]*ClientOutputDTO, error) {
 	var res []*domain.Client
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Clients().ListAll(ctx, onlyActive)
@@ -328,10 +341,13 @@ func (s *Service) ListClients(ctx context.Context, onlyActive bool) ([]*domain.C
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputClientDTOs(res), nil
 }
 
-func (s *Service) UpdateClient(ctx context.Context, id uuid.UUID, dto UpdateClientDTO) (*domain.Client, error) {
+func (s *Service) UpdateClient(ctx context.Context, id uuid.UUID, dto UpdateClientDTO) (*ClientOutputDTO, error) {
 	var res *domain.Client
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		c, err := u.Clients().GetByID(ctx, id)
@@ -367,7 +383,7 @@ func (s *Service) UpdateClient(ctx context.Context, id uuid.UUID, dto UpdateClie
 		res = c
 		return nil
 	})
-	return res, err
+	return toOutputClientDTO(res), err
 }
 
 func (s *Service) DeleteClient(ctx context.Context, id uuid.UUID) error {
@@ -409,7 +425,7 @@ func (s *Service) LoginClient(ctx context.Context, phone, password string) (*Cli
 	if err != nil {
 		return nil, err
 	}
-	return &ClientWithTokens{Client: c, Tokens: tokens}, nil
+	return &ClientWithTokens{Client: toOutputClientDTO(c), Tokens: tokens}, nil
 }
 
 func (s *Service) LoginClientByTelegramInitData(ctx context.Context, initData string) (*ClientWithTokens, error) {
@@ -421,8 +437,18 @@ func (s *Service) LoginClientByTelegramInitData(ctx context.Context, initData st
 		return nil, fmt.Errorf("%w: missing telegram user", domain.ErrUnauthorized)
 	}
 
-	c, err := s.GetClientByTelegramChatID(ctx, parsed.User.ID)
-	if err != nil {
+	var c *domain.Client
+	if err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		found, err := u.Clients().GetByTelegramChatID(ctx, parsed.User.ID)
+		if err != nil {
+			return err
+		}
+		if found == nil {
+			return domain.ErrUserNotFound
+		}
+		c = found
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if !c.IsActive {
@@ -432,7 +458,7 @@ func (s *Service) LoginClientByTelegramInitData(ctx context.Context, initData st
 	if err != nil {
 		return nil, err
 	}
-	return &ClientWithTokens{Client: c, Tokens: tokens}, nil
+	return &ClientWithTokens{Client: toOutputClientDTO(c), Tokens: tokens}, nil
 }
 
 func (s *Service) RefreshClientToken(ctx context.Context, refreshToken string) (*TokenPair, error) {
@@ -446,8 +472,18 @@ func (s *Service) RefreshClientToken(ctx context.Context, refreshToken string) (
 		return nil, domain.ErrUnauthorized
 	}
 
-	c, err := s.GetClient(ctx, clientID)
-	if err != nil {
+	var c *domain.Client
+	if err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		found, err := u.Clients().GetByID(ctx, clientID)
+		if err != nil {
+			return err
+		}
+		if found == nil {
+			return domain.ErrUserNotFound
+		}
+		c = found
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	if !c.IsActive {

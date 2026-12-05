@@ -1,10 +1,15 @@
 package retail
 
 import (
+	"time"
+
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
+	"github.com/Lama189/viridi-sfa-app/backend/internal/uow"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
+
+// Input DTOs
 
 type VisitsDatesDTO struct {
 	Mon bool `json:"mon"`
@@ -81,7 +86,207 @@ type UpdateRetailPointDTO struct {
 	IsActive        *bool              `json:"is_active"`
 }
 
+// Output DTOs
+
+type RetailPointOutputDTO struct {
+	ID                  uuid.UUID         `json:"id"`
+	Name                string            `json:"name"`
+	LegalName           *string           `json:"legal_name,omitempty"`
+	ClientType          domain.ClientType `json:"client_type"`
+	Address             string            `json:"address"`
+	Landmark            *string           `json:"landmark,omitempty"`
+	ContactPerson       *string           `json:"contact_person,omitempty"`
+	PhoneNumber         *string           `json:"phone_number,omitempty"`
+	INN                 *string           `json:"inn,omitempty"`
+	CheckingAccount     *string           `json:"checking_account,omitempty"`
+	BankName            *string           `json:"bank_name,omitempty"`
+	MFO                 *string           `json:"mfo,omitempty"`
+	OKED                *string           `json:"oked,omitempty"`
+	Latitude            *decimal.Decimal  `json:"latitude,omitempty"`
+	Longitude           *decimal.Decimal  `json:"longitude,omitempty"`
+	PhotoID             *uuid.UUID        `json:"photo_id,omitempty"`
+	CreatedByEmployeeID *uuid.UUID        `json:"created_by_employee_id,omitempty"`
+	IsActive            bool              `json:"is_active"`
+	TotalDebt           decimal.Decimal   `json:"total_debt"`
+	CreatedAt           time.Time         `json:"created_at"`
+	UpdatedAt           time.Time         `json:"updated_at"`
+}
+
 type RetailPointWithCode struct {
-	RetailPoint *domain.RetailPoint `json:"retail_point"`
-	InviteCode  string              `json:"invite_code"`
+	RetailPoint *RetailPointOutputDTO `json:"retail_point"`
+	InviteCode  string                `json:"invite_code"`
+}
+
+type OrderSummaryDTO struct {
+	ID          uuid.UUID          `json:"id"`
+	Status      domain.OrderStatus `json:"status"`
+	TotalAmount decimal.Decimal    `json:"total_amount"`
+	TotalVolume decimal.Decimal    `json:"total_volume"`
+	CreatedAt   time.Time          `json:"created_at"`
+}
+
+type VisitDebtSummaryDTO struct {
+	ID        uuid.UUID       `json:"id"`
+	VisitID   uuid.UUID       `json:"visit_id"`
+	Amount    decimal.Decimal `json:"amount"`
+	Comment   *string         `json:"comment,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+}
+
+type RetailPointDetailsOutputDTO struct {
+	RetailPoint *RetailPointOutputDTO  `json:"retail_point"`
+	Orders      []*OrderSummaryDTO     `json:"orders"`
+	Debts       []*VisitDebtSummaryDTO `json:"debts"`
+}
+
+type RetailPointAssignmentOutputDTO struct {
+	ID            uuid.UUID  `json:"id"`
+	RetailPointID uuid.UUID  `json:"retail_point_id"`
+	EmployeeID    *uuid.UUID `json:"employee_id,omitempty"`
+}
+
+type RetailPointMemberOutputDTO struct {
+	ID            uuid.UUID `json:"id"`
+	RetailPointID uuid.UUID `json:"retail_point_id"`
+	ClientID      uuid.UUID `json:"client_id"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+type RetailPointShortOutputDTO struct {
+	ID      uuid.UUID `json:"id"`
+	Name    string    `json:"name"`
+	Address string    `json:"address"`
+}
+
+type RetailPointDebtorOutputDTO struct {
+	RetailPoint *RetailPointShortOutputDTO `json:"retail_point"`
+	TotalDebt   decimal.Decimal            `json:"total_debt"`
+	DebtsCount  int                        `json:"debts_count"`
+	Debts       []*VisitDebtSummaryDTO     `json:"debts"`
+}
+
+// Mappers
+
+func toOutputRetailPointDTO(rp *domain.RetailPoint) *RetailPointOutputDTO {
+	if rp == nil {
+		return nil
+	}
+	return &RetailPointOutputDTO{
+		ID:                  rp.ID,
+		Name:                rp.Name,
+		LegalName:           rp.LegalName,
+		ClientType:          rp.ClientType,
+		Address:             rp.Address,
+		Landmark:            rp.Landmark,
+		ContactPerson:       rp.ContactPerson,
+		PhoneNumber:         rp.PhoneNumber,
+		INN:                 rp.INN,
+		CheckingAccount:     rp.CheckingAccount,
+		BankName:            rp.BankName,
+		MFO:                 rp.MFO,
+		OKED:                rp.OKED,
+		Latitude:            rp.Latitude,
+		Longitude:           rp.Longitude,
+		PhotoID:             rp.PhotoID,
+		CreatedByEmployeeID: rp.CreatedByEmployeeID,
+		IsActive:            rp.IsActive,
+		TotalDebt:           rp.TotalDebt,
+		CreatedAt:           rp.CreatedAt,
+		UpdatedAt:           rp.UpdatedAt,
+	}
+}
+
+func toOutputRetailPointDTOs(list []*domain.RetailPoint) []*RetailPointOutputDTO {
+	out := make([]*RetailPointOutputDTO, 0, len(list))
+	for _, rp := range list {
+		out = append(out, toOutputRetailPointDTO(rp))
+	}
+	return out
+}
+
+func toOutputVisitDebtSummaries(list []*domain.VisitDebt) []*VisitDebtSummaryDTO {
+	out := make([]*VisitDebtSummaryDTO, 0, len(list))
+	for _, d := range list {
+		out = append(out, &VisitDebtSummaryDTO{
+			ID:        d.ID,
+			VisitID:   d.VisitID,
+			Amount:    d.Amount,
+			Comment:   d.Comment,
+			CreatedAt: d.CreatedAt,
+		})
+	}
+	return out
+}
+
+func toOutputRetailPointDetailsDTO(d *domain.RetailPointDetails) *RetailPointDetailsOutputDTO {
+	if d == nil {
+		return nil
+	}
+	ords := make([]*OrderSummaryDTO, 0, len(d.Orders))
+	for _, o := range d.Orders {
+		ords = append(ords, &OrderSummaryDTO{
+			ID:          o.ID,
+			Status:      o.Status,
+			TotalAmount: o.TotalAmount,
+			TotalVolume: o.TotalVolume,
+			CreatedAt:   o.CreatedAt,
+		})
+	}
+	return &RetailPointDetailsOutputDTO{
+		RetailPoint: toOutputRetailPointDTO(d.RetailPoint),
+		Orders:      ords,
+		Debts:       toOutputVisitDebtSummaries(d.Debts),
+	}
+}
+
+func toOutputRetailPointAssignmentDTO(a *domain.RetailPointAssignment) *RetailPointAssignmentOutputDTO {
+	if a == nil {
+		return nil
+	}
+	return &RetailPointAssignmentOutputDTO{
+		ID:            a.ID,
+		RetailPointID: a.RetailPointID,
+		EmployeeID:    a.EmployeeID,
+	}
+}
+
+func toOutputRetailPointMemberDTO(m *domain.RetailPointMember) *RetailPointMemberOutputDTO {
+	if m == nil {
+		return nil
+	}
+	return &RetailPointMemberOutputDTO{
+		ID:            m.ID,
+		RetailPointID: m.RetailPointID,
+		ClientID:      m.ClientID,
+		CreatedAt:     m.CreatedAt,
+	}
+}
+
+func toOutputRetailPointMemberDTOs(list []*domain.RetailPointMember) []*RetailPointMemberOutputDTO {
+	out := make([]*RetailPointMemberOutputDTO, 0, len(list))
+	for _, m := range list {
+		out = append(out, toOutputRetailPointMemberDTO(m))
+	}
+	return out
+}
+
+func toOutputRetailPointDebtorDTOs(list []*uow.RetailPointDebtor) []*RetailPointDebtorOutputDTO {
+	out := make([]*RetailPointDebtorOutputDTO, 0, len(list))
+	for _, d := range list {
+		var short *RetailPointShortOutputDTO
+		if d.RetailPoint != nil {
+			short = &RetailPointShortOutputDTO{
+				ID:      d.RetailPoint.ID,
+				Name:    d.RetailPoint.Name,
+				Address: d.RetailPoint.Address,
+			}
+		}
+		out = append(out, &RetailPointDebtorOutputDTO{
+			RetailPoint: short,
+			TotalDebt:   d.TotalDebt,
+			DebtsCount:  d.DebtsCount,
+			Debts:       toOutputVisitDebtSummaries(d.Debts),
+		})
+	}
+	return out
 }

@@ -30,7 +30,7 @@ func (s *Service) CreateNotification(
 	employeeID uuid.UUID,
 	title, body, notificationType string,
 	payload map[string]any,
-) (*domain.Notification, error) {
+) (*NotificationOutputDTO, error) {
 	var res *domain.Notification
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		n := domain.NewNotification(employeeID, title, body, notificationType, payload)
@@ -40,17 +40,20 @@ func (s *Service) CreateNotification(
 		res = n
 		return nil
 	})
-	return res, err
+	return toOutputNotificationDTO(res), err
 }
 
-func (s *Service) ListNotifications(ctx context.Context, employeeID uuid.UUID, onlyUnread bool, limit, offset int) ([]*domain.Notification, error) {
+func (s *Service) ListNotifications(ctx context.Context, employeeID uuid.UUID, onlyUnread bool, limit, offset int) ([]*NotificationOutputDTO, error) {
 	var res []*domain.Notification
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Notifications().ListByEmployee(ctx, employeeID, onlyUnread, limit, offset)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputNotificationDTOs(res), nil
 }
 
 func (s *Service) CountUnreadNotifications(ctx context.Context, employeeID uuid.UUID) (int, error) {
@@ -63,7 +66,7 @@ func (s *Service) CountUnreadNotifications(ctx context.Context, employeeID uuid.
 	return cnt, err
 }
 
-func (s *Service) MarkNotificationAsRead(ctx context.Context, notificationID, employeeID uuid.UUID) (*domain.Notification, error) {
+func (s *Service) MarkNotificationAsRead(ctx context.Context, notificationID, employeeID uuid.UUID) (*NotificationOutputDTO, error) {
 	var res *domain.Notification
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		n, err := u.Notifications().GetByID(ctx, notificationID)
@@ -83,7 +86,7 @@ func (s *Service) MarkNotificationAsRead(ctx context.Context, notificationID, em
 		res = n
 		return nil
 	})
-	return res, err
+	return toOutputNotificationDTO(res), err
 }
 
 func (s *Service) MarkAllNotificationsAsRead(ctx context.Context, employeeID uuid.UUID) error {
@@ -110,7 +113,7 @@ func (s *Service) DeleteNotification(ctx context.Context, notificationID, employ
 
 // --- Dashboard & Reports ---
 
-func (s *Service) GetEmployeeDashboard(ctx context.Context, employeeID uuid.UUID) (*domain.EmployeeDashboard, error) {
+func (s *Service) GetEmployeeDashboard(ctx context.Context, employeeID uuid.UUID) (*EmployeeDashboardOutputDTO, error) {
 	var res *domain.EmployeeDashboard
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		today := time.Now().UTC()
@@ -156,15 +159,15 @@ func (s *Service) GetEmployeeDashboard(ctx context.Context, employeeID uuid.UUID
 		}
 		return nil
 	})
-	return res, err
+	return toOutputEmployeeDashboardDTO(res), err
 }
 
-func (s *Service) GetAgentDailyReport(ctx context.Context, agentID *uuid.UUID, dateFrom, dateTo time.Time) (*domain.DailyReport, error) {
+func (s *Service) GetAgentDailyReport(ctx context.Context, agentID *uuid.UUID, dateFrom, dateTo time.Time) (*DailyReportOutputDTO, error) {
 	var res *domain.DailyReport
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		report, err := u.SalesReports().GetAgentDailyReport(ctx, agentID, dateFrom, dateTo)
 		res = report
 		return err
 	})
-	return res, err
+	return toOutputDailyReportDTO(res), err
 }

@@ -34,7 +34,7 @@ func NewService(uowManager uow.Manager, store *storage.MinioStorage, logger *slo
 
 // --- Categories ---
 
-func (s *Service) CreateCategory(ctx context.Context, name string) (*domain.Category, error) {
+func (s *Service) CreateCategory(ctx context.Context, name string) (*CategoryOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Category
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -53,10 +53,10 @@ func (s *Service) CreateCategory(ctx context.Context, name string) (*domain.Cate
 		return nil
 	})
 	metrics.ObserveOperation("category", "create", start, err)
-	return res, err
+	return toOutputCategoryDTO(res), err
 }
 
-func (s *Service) GetCategory(ctx context.Context, id uuid.UUID) (*domain.Category, error) {
+func (s *Service) GetCategory(ctx context.Context, id uuid.UUID) (*CategoryOutputDTO, error) {
 	var res *domain.Category
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		cat, err := u.Categories().GetByID(ctx, id)
@@ -69,10 +69,10 @@ func (s *Service) GetCategory(ctx context.Context, id uuid.UUID) (*domain.Catego
 		res = cat
 		return nil
 	})
-	return res, err
+	return toOutputCategoryDTO(res), err
 }
 
-func (s *Service) ListCategories(ctx context.Context, onlyActive bool) ([]*domain.Category, error) {
+func (s *Service) ListCategories(ctx context.Context, onlyActive bool) ([]*CategoryOutputDTO, error) {
 	var res []*domain.Category
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Categories().ListAll(ctx, onlyActive)
@@ -82,10 +82,13 @@ func (s *Service) ListCategories(ctx context.Context, onlyActive bool) ([]*domai
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputCategoryDTOs(res), nil
 }
 
-func (s *Service) UpdateCategory(ctx context.Context, id uuid.UUID, name *string, isActive *bool) (*domain.Category, error) {
+func (s *Service) UpdateCategory(ctx context.Context, id uuid.UUID, name *string, isActive *bool) (*CategoryOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Category
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -109,7 +112,7 @@ func (s *Service) UpdateCategory(ctx context.Context, id uuid.UUID, name *string
 		return nil
 	})
 	metrics.ObserveOperation("category", "update", start, err)
-	return res, err
+	return toOutputCategoryDTO(res), err
 }
 
 func (s *Service) DeleteCategory(ctx context.Context, id uuid.UUID) error {
@@ -130,7 +133,7 @@ func (s *Service) DeleteCategory(ctx context.Context, id uuid.UUID) error {
 
 // --- Warehouses ---
 
-func (s *Service) CreateWarehouse(ctx context.Context, name string, address *string) (*domain.Warehouse, error) {
+func (s *Service) CreateWarehouse(ctx context.Context, name string, address *string) (*WarehouseOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Warehouse
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -149,10 +152,10 @@ func (s *Service) CreateWarehouse(ctx context.Context, name string, address *str
 		return nil
 	})
 	metrics.ObserveOperation("warehouse", "create", start, err)
-	return res, err
+	return toOutputWarehouseDTO(res), err
 }
 
-func (s *Service) GetWarehouse(ctx context.Context, id uuid.UUID) (*domain.Warehouse, error) {
+func (s *Service) GetWarehouse(ctx context.Context, id uuid.UUID) (*WarehouseOutputDTO, error) {
 	var res *domain.Warehouse
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		wh, err := u.Warehouses().GetByID(ctx, id)
@@ -165,10 +168,10 @@ func (s *Service) GetWarehouse(ctx context.Context, id uuid.UUID) (*domain.Wareh
 		res = wh
 		return nil
 	})
-	return res, err
+	return toOutputWarehouseDTO(res), err
 }
 
-func (s *Service) ListWarehouses(ctx context.Context, onlyActive bool) ([]*domain.Warehouse, error) {
+func (s *Service) ListWarehouses(ctx context.Context, onlyActive bool) ([]*WarehouseOutputDTO, error) {
 	var res []*domain.Warehouse
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Warehouses().ListAll(ctx, onlyActive)
@@ -178,10 +181,13 @@ func (s *Service) ListWarehouses(ctx context.Context, onlyActive bool) ([]*domai
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputWarehouseDTOs(res), nil
 }
 
-func (s *Service) UpdateWarehouse(ctx context.Context, id uuid.UUID, name, address *string, isActive *bool) (*domain.Warehouse, error) {
+func (s *Service) UpdateWarehouse(ctx context.Context, id uuid.UUID, name, address *string, isActive *bool) (*WarehouseOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Warehouse
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -208,12 +214,12 @@ func (s *Service) UpdateWarehouse(ctx context.Context, id uuid.UUID, name, addre
 		return nil
 	})
 	metrics.ObserveOperation("warehouse", "update", start, err)
-	return res, err
+	return toOutputWarehouseDTO(res), err
 }
 
 // --- Products ---
 
-func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*domain.Product, error) {
+func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*ProductOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Product
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -245,10 +251,10 @@ func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*dom
 		return nil
 	})
 	metrics.ObserveOperation("product", "create", start, err)
-	return res, err
+	return toOutputProductDTO(res), err
 }
 
-func (s *Service) GetProduct(ctx context.Context, id uuid.UUID) (*domain.Product, error) {
+func (s *Service) GetProduct(ctx context.Context, id uuid.UUID) (*ProductOutputDTO, error) {
 	var res *domain.Product
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		p, err := u.Products().GetByID(ctx, id)
@@ -261,10 +267,10 @@ func (s *Service) GetProduct(ctx context.Context, id uuid.UUID) (*domain.Product
 		res = p
 		return nil
 	})
-	return res, err
+	return toOutputProductDTO(res), err
 }
 
-func (s *Service) ListProducts(ctx context.Context, onlyActive bool) ([]*domain.Product, error) {
+func (s *Service) ListProducts(ctx context.Context, onlyActive bool) ([]*ProductOutputDTO, error) {
 	var res []*domain.Product
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Products().ListAll(ctx, onlyActive)
@@ -274,10 +280,13 @@ func (s *Service) ListProducts(ctx context.Context, onlyActive bool) ([]*domain.
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputProductDTOs(res), nil
 }
 
-func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, dto UpdateProductDTO) (*domain.Product, error) {
+func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, dto UpdateProductDTO) (*ProductOutputDTO, error) {
 	start := time.Now()
 	var res *domain.Product
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -341,7 +350,7 @@ func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, dto UpdatePro
 		return nil
 	})
 	metrics.ObserveOperation("product", "update", start, err)
-	return res, err
+	return toOutputProductDTO(res), err
 }
 
 func (s *Service) DeleteProduct(ctx context.Context, id uuid.UUID) error {
@@ -362,7 +371,7 @@ func (s *Service) DeleteProduct(ctx context.Context, id uuid.UUID) error {
 
 // --- Stocks ---
 
-func (s *Service) CreateStock(ctx context.Context, warehouseID, productID uuid.UUID) (*domain.Stock, error) {
+func (s *Service) CreateStock(ctx context.Context, warehouseID, productID uuid.UUID) (*StockOutputDTO, error) {
 	var res *domain.Stock
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		if err := s.validateWarehouseAndProduct(ctx, u, warehouseID, productID); err != nil {
@@ -385,10 +394,10 @@ func (s *Service) CreateStock(ctx context.Context, warehouseID, productID uuid.U
 		res = st
 		return nil
 	})
-	return res, err
+	return toOutputStockDTO(res), err
 }
 
-func (s *Service) GetStock(ctx context.Context, warehouseID, productID uuid.UUID) (*domain.Stock, error) {
+func (s *Service) GetStock(ctx context.Context, warehouseID, productID uuid.UUID) (*StockOutputDTO, error) {
 	var res *domain.Stock
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		st, err := u.Stocks().Get(ctx, warehouseID, productID)
@@ -401,10 +410,10 @@ func (s *Service) GetStock(ctx context.Context, warehouseID, productID uuid.UUID
 		res = st
 		return nil
 	})
-	return res, err
+	return toOutputStockDTO(res), err
 }
 
-func (s *Service) GetStocksByWarehouse(ctx context.Context, warehouseID uuid.UUID) ([]*uow.ProductWithStock, error) {
+func (s *Service) GetStocksByWarehouse(ctx context.Context, warehouseID uuid.UUID) ([]*ProductWithStockOutputDTO, error) {
 	var res []*uow.ProductWithStock
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		wh, err := u.Warehouses().GetByID(ctx, warehouseID)
@@ -421,10 +430,13 @@ func (s *Service) GetStocksByWarehouse(ctx context.Context, warehouseID uuid.UUI
 		res = list
 		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputProductWithStockDTOs(res), nil
 }
 
-func (s *Service) IncreaseStock(ctx context.Context, dto StockOperationDTO) (*domain.Stock, error) {
+func (s *Service) IncreaseStock(ctx context.Context, dto StockOperationDTO) (*StockOutputDTO, error) {
 	var res *domain.Stock
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		if err := s.validateWarehouseAndProduct(ctx, u, dto.WarehouseID, dto.ProductID); err != nil {
@@ -460,10 +472,10 @@ func (s *Service) IncreaseStock(ctx context.Context, dto StockOperationDTO) (*do
 		res = st
 		return nil
 	})
-	return res, err
+	return toOutputStockDTO(res), err
 }
 
-func (s *Service) AdjustStock(ctx context.Context, dto StockOperationDTO, newQuantity int) (*domain.Stock, error) {
+func (s *Service) AdjustStock(ctx context.Context, dto StockOperationDTO, newQuantity int) (*StockOutputDTO, error) {
 	var res *domain.Stock
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		st, err := u.Stocks().GetForUpdate(ctx, dto.WarehouseID, dto.ProductID)
@@ -491,10 +503,10 @@ func (s *Service) AdjustStock(ctx context.Context, dto StockOperationDTO, newQua
 		res = st
 		return nil
 	})
-	return res, err
+	return toOutputStockDTO(res), err
 }
 
-func (s *Service) WriteOffStock(ctx context.Context, dto StockOperationDTO) (*domain.Stock, error) {
+func (s *Service) WriteOffStock(ctx context.Context, dto StockOperationDTO) (*StockOutputDTO, error) {
 	var res *domain.Stock
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		st, err := u.Stocks().GetForUpdate(ctx, dto.WarehouseID, dto.ProductID)
@@ -521,7 +533,7 @@ func (s *Service) WriteOffStock(ctx context.Context, dto StockOperationDTO) (*do
 		res = st
 		return nil
 	})
-	return res, err
+	return toOutputStockDTO(res), err
 }
 
 func (s *Service) ReserveStocksBatchInTx(ctx context.Context, u uow.UnitOfWork, dto StockBatchOperationDTO) error {
@@ -584,7 +596,7 @@ func (s *Service) applyBatchOp(
 	return nil
 }
 
-func (s *Service) ListStockTransactions(ctx context.Context, warehouseID, productID *uuid.UUID) ([]*domain.StockTransaction, error) {
+func (s *Service) ListStockTransactions(ctx context.Context, warehouseID, productID *uuid.UUID) ([]*StockTransactionOutputDTO, error) {
 	var res []*domain.StockTransaction
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		if warehouseID != nil {
@@ -601,7 +613,10 @@ func (s *Service) ListStockTransactions(ctx context.Context, warehouseID, produc
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputStockTransactionDTOs(res), nil
 }
 
 func (s *Service) validateWarehouseAndProduct(ctx context.Context, u uow.UnitOfWork, warehouseID, productID uuid.UUID) error {
@@ -638,7 +653,7 @@ func (s *Service) UploadMedia(
 	contentType string,
 	filename *string,
 	prefix *string,
-) (*domain.MediaFile, error) {
+) (*MediaFileOutputDTO, error) {
 	if len(data) > 15*1024*1024 {
 		return nil, fmt.Errorf("%w: file exceeds 15MB limit", domain.ErrValidation)
 	}
@@ -675,7 +690,7 @@ func (s *Service) UploadMedia(
 		return nil, err
 	}
 
-	return mf, nil
+	return toOutputMediaFileDTO(mf), nil
 }
 
 func (s *Service) GetMediaContent(ctx context.Context, mediaID uuid.UUID) ([]byte, string, error) {

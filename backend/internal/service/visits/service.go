@@ -43,7 +43,7 @@ func NewService(
 
 // --- Visits ---
 
-func (s *Service) StartVisit(ctx context.Context, employeeID, retailPointID uuid.UUID) (*domain.Visit, error) {
+func (s *Service) StartVisit(ctx context.Context, employeeID, retailPointID uuid.UUID) (*VisitOutputDTO, error) {
 	var res *domain.Visit
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		rp, err := u.RetailPoints().GetByID(ctx, retailPointID)
@@ -75,10 +75,10 @@ func (s *Service) StartVisit(ctx context.Context, employeeID, retailPointID uuid
 		res = v
 		return nil
 	})
-	return res, err
+	return toOutputVisitDTO(res), err
 }
 
-func (s *Service) FinishVisit(ctx context.Context, visitID uuid.UUID) (*domain.Visit, error) {
+func (s *Service) FinishVisit(ctx context.Context, visitID uuid.UUID) (*VisitOutputDTO, error) {
 	var res *domain.Visit
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		v, err := u.Visits().GetByID(ctx, visitID)
@@ -97,10 +97,10 @@ func (s *Service) FinishVisit(ctx context.Context, visitID uuid.UUID) (*domain.V
 		res = v
 		return nil
 	})
-	return res, err
+	return toOutputVisitDTO(res), err
 }
 
-func (s *Service) CancelVisit(ctx context.Context, visitID uuid.UUID) (*domain.Visit, error) {
+func (s *Service) CancelVisit(ctx context.Context, visitID uuid.UUID) (*VisitOutputDTO, error) {
 	var res *domain.Visit
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		v, err := u.Visits().GetByID(ctx, visitID)
@@ -119,10 +119,10 @@ func (s *Service) CancelVisit(ctx context.Context, visitID uuid.UUID) (*domain.V
 		res = v
 		return nil
 	})
-	return res, err
+	return toOutputVisitDTO(res), err
 }
 
-func (s *Service) GetVisit(ctx context.Context, visitID uuid.UUID) (*domain.Visit, error) {
+func (s *Service) GetVisit(ctx context.Context, visitID uuid.UUID) (*VisitOutputDTO, error) {
 	var res *domain.Visit
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		v, err := u.Visits().GetByID(ctx, visitID)
@@ -135,10 +135,10 @@ func (s *Service) GetVisit(ctx context.Context, visitID uuid.UUID) (*domain.Visi
 		res = v
 		return nil
 	})
-	return res, err
+	return toOutputVisitDTO(res), err
 }
 
-func (s *Service) GetVisitDetails(ctx context.Context, visitID uuid.UUID) (*domain.VisitDetails, error) {
+func (s *Service) GetVisitDetails(ctx context.Context, visitID uuid.UUID) (*VisitDetailsOutputDTO, error) {
 	var res *domain.VisitDetails
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		d, err := u.Visits().GetDetailsByID(ctx, visitID)
@@ -151,22 +151,25 @@ func (s *Service) GetVisitDetails(ctx context.Context, visitID uuid.UUID) (*doma
 		res = d
 		return nil
 	})
-	return res, err
+	return toOutputVisitDetailsDTO(res), err
 }
 
-func (s *Service) ListVisits(ctx context.Context, employeeID, retailPointID *uuid.UUID, status *domain.VisitStatus) ([]*domain.Visit, error) {
+func (s *Service) ListVisits(ctx context.Context, employeeID, retailPointID *uuid.UUID, status *domain.VisitStatus) ([]*VisitOutputDTO, error) {
 	var res []*domain.Visit
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Visits().List(ctx, employeeID, retailPointID, status)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputVisitDTOs(res), nil
 }
 
 // --- Visit Debts & Media ---
 
-func (s *Service) AddVisitDebt(ctx context.Context, visitID uuid.UUID, amount decimal.Decimal, comment *string) (*domain.VisitDebt, error) {
+func (s *Service) AddVisitDebt(ctx context.Context, visitID uuid.UUID, amount decimal.Decimal, comment *string) (*VisitDebtOutputDTO, error) {
 	var res *domain.VisitDebt
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		v, err := u.Visits().GetByID(ctx, visitID)
@@ -189,10 +192,10 @@ func (s *Service) AddVisitDebt(ctx context.Context, visitID uuid.UUID, amount de
 		res = d
 		return nil
 	})
-	return res, err
+	return toOutputVisitDebtDTO(res), err
 }
 
-func (s *Service) UpdateVisitDebt(ctx context.Context, debtID uuid.UUID, amount *decimal.Decimal, comment *string) (*domain.VisitDebt, error) {
+func (s *Service) UpdateVisitDebt(ctx context.Context, debtID uuid.UUID, amount *decimal.Decimal, comment *string) (*VisitDebtOutputDTO, error) {
 	var res *domain.VisitDebt
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		d, err := u.VisitDebts().GetByID(ctx, debtID)
@@ -216,7 +219,7 @@ func (s *Service) UpdateVisitDebt(ctx context.Context, debtID uuid.UUID, amount 
 		res = d
 		return nil
 	})
-	return res, err
+	return toOutputVisitDebtDTO(res), err
 }
 
 func (s *Service) DeleteVisitDebt(ctx context.Context, debtID uuid.UUID) error {
@@ -232,7 +235,7 @@ func (s *Service) DeleteVisitDebt(ctx context.Context, debtID uuid.UUID) error {
 	})
 }
 
-func (s *Service) AttachVisitMedia(ctx context.Context, visitID, mediaID uuid.UUID) (*domain.VisitMedia, error) {
+func (s *Service) AttachVisitMedia(ctx context.Context, visitID, mediaID uuid.UUID) (*VisitMediaOutputDTO, error) {
 	var res *domain.VisitMedia
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		v, err := u.Visits().GetByID(ctx, visitID)
@@ -263,7 +266,7 @@ func (s *Service) AttachVisitMedia(ctx context.Context, visitID, mediaID uuid.UU
 		res = vm
 		return nil
 	})
-	return res, err
+	return toOutputVisitMediaDTO(res), err
 }
 
 func (s *Service) DetachVisitMedia(ctx context.Context, visitID, mediaID uuid.UUID) error {
@@ -281,7 +284,7 @@ func (s *Service) DetachVisitMedia(ctx context.Context, visitID, mediaID uuid.UU
 
 // --- Visit Plans & Schedule Rules ---
 
-func (s *Service) GetVisitPlanByID(ctx context.Context, id uuid.UUID) (*domain.VisitPlan, error) {
+func (s *Service) GetVisitPlanByID(ctx context.Context, id uuid.UUID) (*VisitPlanOutputDTO, error) {
 	var res *domain.VisitPlan
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		p, err := u.VisitPlans().GetByID(ctx, id)
@@ -294,10 +297,10 @@ func (s *Service) GetVisitPlanByID(ctx context.Context, id uuid.UUID) (*domain.V
 		res = p
 		return nil
 	})
-	return res, err
+	return toOutputVisitPlanDTO(res), err
 }
 
-func (s *Service) GetVisitPlanByEmployeeAndDate(ctx context.Context, employeeID uuid.UUID, planDate time.Time) (*domain.VisitPlan, error) {
+func (s *Service) GetVisitPlanByEmployeeAndDate(ctx context.Context, employeeID uuid.UUID, planDate time.Time) (*VisitPlanOutputDTO, error) {
 	var res *domain.VisitPlan
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		p, err := u.VisitPlans().GetByEmployeeAndDate(ctx, employeeID, planDate)
@@ -310,17 +313,20 @@ func (s *Service) GetVisitPlanByEmployeeAndDate(ctx context.Context, employeeID 
 		res = p
 		return nil
 	})
-	return res, err
+	return toOutputVisitPlanDTO(res), err
 }
 
-func (s *Service) ListVisitPlansByEmployee(ctx context.Context, employeeID uuid.UUID) ([]*domain.VisitPlan, error) {
+func (s *Service) ListVisitPlansByEmployee(ctx context.Context, employeeID uuid.UUID) ([]*VisitPlanOutputDTO, error) {
 	var res []*domain.VisitPlan
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.VisitPlans().ListByEmployee(ctx, employeeID)
 		res = list
 		return err
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return toOutputVisitPlanDTOs(res), nil
 }
 
 // --- Route Generation (calls Python gRPC clustering worker) ---

@@ -199,7 +199,13 @@ func AuthEmployeeMiddleware(sec *security.Utils, authSvc *auth.Service) func(htt
 				writeError(w, domain.ErrUserNotActive)
 				return
 			}
-			ctx := context.WithValue(r.Context(), ctxKeyEmployee, domain.AuthenticatedEmployeeFromEntity(emp))
+			ctx := context.WithValue(r.Context(), ctxKeyEmployee, &domain.AuthenticatedEmployee{
+				ID:       emp.ID,
+				Phone:    emp.Phone,
+				FullName: emp.FullName,
+				Role:     emp.Role,
+				IsActive: emp.IsActive,
+			})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -254,7 +260,13 @@ func AuthClientMiddleware(sec *security.Utils, authSvc *auth.Service) func(http.
 				writeError(w, domain.ErrUserNotActive)
 				return
 			}
-			ctx := context.WithValue(r.Context(), ctxKeyClient, domain.AuthenticatedClientFromEntity(cl))
+			ctx := context.WithValue(r.Context(), ctxKeyClient, &domain.AuthenticatedClient{
+				ID:             cl.ID,
+				Phone:          cl.Phone,
+				FullName:       cl.FullName,
+				IsActive:       cl.IsActive,
+				TelegramChatID: cl.TelegramChatID,
+			})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

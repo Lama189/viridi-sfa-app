@@ -61,7 +61,7 @@ func NewRateLimiter(client *goredis.Client, logger *slog.Logger) *RateLimiter {
 }
 
 func (r *RateLimiter) Allow(ctx context.Context, key string, limit, windowSec int) (bool, error) {
-	if limit <= 0 || r.client == nil {
+	if r == nil || limit <= 0 || r.client == nil {
 		return true, nil
 	}
 	if windowSec <= 0 {

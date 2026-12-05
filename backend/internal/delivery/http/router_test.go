@@ -84,6 +84,12 @@ func (r *httpCatRepo) ListAll(_ context.Context, _ bool) ([]*domain.Category, er
 	return r.items, nil
 }
 
+type httpPayRepo struct{ uow.PaymentRepository }
+
+func (r *httpPayRepo) GetPaymeKey(_ context.Context) (*domain.PaymeKey, error) {
+	return nil, nil
+}
+
 type httpRouterUOW struct {
 	uow.UnitOfWork
 	emps    *httpEmpRepo
@@ -91,6 +97,7 @@ type httpRouterUOW struct {
 	members *httpMemberRepo
 	rps     *httpRPRepo
 	cats    *httpCatRepo
+	pays    *httpPayRepo
 }
 
 func (u *httpRouterUOW) Employees() uow.EmployeeRepository { return u.emps }
@@ -100,6 +107,7 @@ func (u *httpRouterUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 }
 func (u *httpRouterUOW) RetailPoints() uow.RetailPointRepository { return u.rps }
 func (u *httpRouterUOW) Categories() uow.CategoryRepository      { return u.cats }
+func (u *httpRouterUOW) Payments() uow.PaymentRepository         { return u.pays }
 
 type httpRouterMgr struct{ u *httpRouterUOW }
 
@@ -125,6 +133,7 @@ func newTestRouter() (http.Handler, *httpRouterUOW, *security.Utils) {
 		members: &httpMemberRepo{},
 		rps:     &httpRPRepo{items: []*domain.RetailPoint{rp}},
 		cats:    &httpCatRepo{items: []*domain.Category{domain.NewCategory("Beverages")}},
+		pays:    &httpPayRepo{},
 	}
 	mgr := &httpRouterMgr{u: u}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

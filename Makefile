@@ -17,6 +17,10 @@ test: ## Run Go unit tests with race detection
 	@echo "==> Running Go unit tests..."
 	@cd backend && go test -race ./...
 
+test-integration: ## Run Go Postgres integration tests (requires TEST_DATABASE_URL)
+	@echo "==> Running Go Postgres integration tests..."
+	@cd backend && go test -v -race -tags=integration ./internal/repository/postgres/...
+
 proto-lint: ## Lint Protobuf schemas
 	@echo "==> Linting Protobuf schemas..."
 	@buf lint

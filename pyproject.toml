@@ -46,5 +46,9 @@ ignore = ["B008", "DTZ011"]
 
 [tool.ruff.lint.per-file-ignores]
 "app/workers/*" = ["BLE001"]
+"services/clustering_worker/*" = ["E402"]
+
+[tool.pyright]
+extraPaths = [".", "gen/python"]
 
 

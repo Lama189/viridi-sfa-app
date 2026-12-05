@@ -14,7 +14,7 @@ GEN_PYTHON_DIR = ROOT_DIR / "gen" / "python"
 if str(GEN_PYTHON_DIR) not in sys.path:
     sys.path.insert(0, str(GEN_PYTHON_DIR))
 
-from territories.v1 import clustering_pb2, clustering_pb2_grpc  # noqa: E402
+from territories.v1 import clustering_pb2, clustering_pb2_grpc
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("clustering_worker")

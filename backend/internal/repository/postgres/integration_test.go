@@ -38,7 +38,7 @@ func setupIntegrationDB(t *testing.T) (*pgxpool.Pool, uow.Manager) {
 			payment_transactions, payme_keys, notifications, outbox_messages,
 			visit_media, visit_debts, visits, visit_plan_items, visit_plans, visit_schedule_rules,
 			order_items, orders, stock_transactions, stocks, products, categories, warehouses,
-			client_invite_codes, retail_point_members, retail_point_assignments, retail_points,
+			retail_point_invite_codes, retail_point_members, retail_point_assignments, retail_points,
 			employee_devices, employees, clients, media_objects
 		RESTART IDENTITY CASCADE
 	`)

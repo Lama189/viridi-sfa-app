@@ -272,7 +272,7 @@ func NewRouter(d RouterDeps) http.Handler {
 
 	// Payments (Payme Merchant API, Click Shop API, Checkout)
 	r.Route("/api/v1/payments", func(r chi.Router) {
-		r.Post("/payme", payH.PaymeRPC)
+		r.HandleFunc("/payme", payH.PaymeRPC)
 		r.Post("/click/prepare", payH.ClickPrepare)
 		r.Post("/click/complete", payH.ClickComplete)
 		r.With(cliAuth).Post("/checkout", payH.Checkout)

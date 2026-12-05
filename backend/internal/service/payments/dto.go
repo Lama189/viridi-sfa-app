@@ -9,6 +9,7 @@ type CheckoutRequestDTO struct {
 	OrderID  uuid.UUID              `json:"order_id"`
 	Provider domain.PaymentProvider `json:"provider"`
 	Locale   string                 `json:"locale"`
+	ClientID *uuid.UUID             `json:"-"`
 }
 
 type CheckoutResponseDTO struct {

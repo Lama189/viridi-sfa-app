@@ -61,6 +61,15 @@ func (s *Service) GenerateCheckoutLink(ctx context.Context, req CheckoutRequestD
 		if o == nil {
 			return domain.ErrOrderNotFound
 		}
+		if req.ClientID != nil && o.CreatedByID != *req.ClientID {
+			exists, err := u.RetailPointMembers().Exists(ctx, o.RetailPointID, *req.ClientID)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return domain.ErrForbidden
+			}
+		}
 		order = o
 		return nil
 	})
@@ -141,7 +150,7 @@ func (s *Service) VerifyPaymeAuth(ctx context.Context, authHeader string) bool {
 		return false
 	}
 	parts := strings.SplitN(string(decoded), ":", 2)
-	if len(parts) != 2 {
+	if len(parts) != 2 || parts[0] != "Paycom" {
 		return false
 	}
 	providedKey := parts[1]
@@ -326,6 +335,12 @@ func (s *Service) paymeCreate(ctx context.Context, params map[string]any) (map[s
 			}
 			if existing.State != domain.PaymeStateCreated {
 				return &domain.PaymeError{Code: domain.PaymeErrCannotPerform}
+			}
+			if existing.OrderID != orderID {
+				return &domain.PaymeError{Code: domain.PaymeErrOrderNotFound, Data: s.accountField()}
+			}
+			if existing.AmountTiyin != amount {
+				return &domain.PaymeError{Code: domain.PaymeErrWrongAmount}
 			}
 			result = map[string]any{
 				"create_time": existing.CreateTimeMs,
@@ -717,6 +732,14 @@ func (s *Service) HandleClickPrepare(ctx context.Context, req ClickFormRequest) 
 				clickErr = domain.ClickErrCancelled
 				return nil
 			}
+			if existing.OrderID != orderID {
+				clickErr = domain.ClickErrNoOrder
+				return nil
+			}
+			if existing.AmountTiyin != amountTiyin {
+				clickErr = domain.ClickErrWrongAmount
+				return nil
+			}
 			prepareID = existing.ID.String()
 			return nil
 		}
@@ -778,7 +801,6 @@ func (s *Service) HandleClickComplete(ctx context.Context, req ClickFormRequest)
 	}
 
 	var confirmID string
-	var fiscalTxID *uuid.UUID
 	respErr := domain.ClickSuccess
 
 	err = s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -827,6 +849,16 @@ func (s *Service) HandleClickComplete(ctx context.Context, req ClickFormRequest)
 			respErr = domain.ClickErrNoOrder
 			return nil
 		}
+		if !o.PaymentMethod.IsOnline() || o.Status == domain.OrderStatusCancelled {
+			tx.State = domain.ClickStateCancelled
+			tx.CancelTimeMs = nowMs()
+			tx.UpdatedAt = time.Now().UTC()
+			if err := u.Payments().Update(ctx, tx); err != nil {
+				return err
+			}
+			respErr = domain.ClickErrBadRequest
+			return nil
+		}
 
 		tx.State = domain.ClickStatePaid
 		tx.PerformTimeMs = nowMs()
@@ -852,13 +884,13 @@ func (s *Service) HandleClickComplete(ctx context.Context, req ClickFormRequest)
 					"retail_point_id": o.RetailPointID.String(),
 					"provider":        "click",
 					"amount_tiyin":    tx.AmountTiyin,
+					"payment_tx_id":   tx.ID.String(),
 				},
 				time.Now().UTC(),
 			)
 			if err := u.Outbox().Add(ctx, outboxMsg); err != nil {
 				return err
 			}
-			fiscalTxID = &tx.ID
 		}
 		return nil
 	})
@@ -867,9 +899,6 @@ func (s *Service) HandleClickComplete(ctx context.Context, req ClickFormRequest)
 		return clickReply(req, domain.ClickErrUpdateFailed, "", "")
 	}
 
-	if fiscalTxID != nil && s.clickFiscal != nil {
-		s.clickFiscal.SendReceiptAsync(*fiscalTxID)
-	}
 	return clickReply(req, respErr, "", confirmID)
 }
 

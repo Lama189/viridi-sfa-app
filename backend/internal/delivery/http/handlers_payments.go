@@ -22,6 +22,9 @@ func (h *PaymentHandlers) Checkout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, domain.ErrValidation)
 		return
 	}
+	if cl := getClient(r.Context()); cl != nil {
+		req.ClientID = &cl.ID
+	}
 	res, err := h.svc.GenerateCheckoutLink(r.Context(), req)
 	if err != nil {
 		writeError(w, err)
@@ -31,6 +34,19 @@ func (h *PaymentHandlers) Checkout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PaymentHandlers) PaymeRPC(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusOK, payments.PaymeRPCResponse{
+			Error: &payments.PaymeRPCError{
+				Code: domain.PaymeErrWrongMethodType,
+				Message: map[string]string{
+					"ru": "Метод запроса должен быть POST",
+					"uz": "So'rov usuli POST bo'lishi kerak",
+					"en": "Request method must be POST",
+				},
+			},
+		})
+		return
+	}
 	if !h.svc.VerifyPaymeAuth(r.Context(), r.Header.Get("Authorization")) {
 		writeJSON(w, http.StatusOK, payments.PaymeRPCResponse{
 			Error: &payments.PaymeRPCError{

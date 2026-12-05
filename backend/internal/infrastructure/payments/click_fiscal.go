@@ -43,21 +43,11 @@ func NewClickFiscalClient(
 	}
 }
 
-func (c *ClickFiscalClient) SendReceiptAsync(txID uuid.UUID) {
+func (c *ClickFiscalClient) SendReceipt(ctx context.Context, txID uuid.UUID) error {
 	if c.clickCfg.MerchantUserID == "" {
 		c.logger.Warn("click fiscal receipt skipped: CLICK_MERCHANT_USER_ID not configured", slog.String("tx_id", txID.String()))
-		return
+		return nil
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-		if err := c.SendReceipt(ctx, txID); err != nil {
-			c.logger.Error("click fiscal receipt failed", slog.String("tx_id", txID.String()), slog.Any("error", err))
-		}
-	}()
-}
-
-func (c *ClickFiscalClient) SendReceipt(ctx context.Context, txID uuid.UUID) error {
 	var tx *domain.PaymentTransaction
 	var order *domain.Order
 	prodMap := make(map[uuid.UUID]*domain.Product)
@@ -93,6 +83,11 @@ func (c *ClickFiscalClient) SendReceipt(ctx context.Context, txID uuid.UUID) err
 
 	if tx.PaydocID == nil {
 		return fmt.Errorf("missing click_paydoc_id on transaction %s", tx.ID)
+	}
+	if tx.FiscalData != nil {
+		if sentOK, _ := tx.FiscalData["ok"].(bool); sentOK {
+			return nil
+		}
 	}
 
 	items := make([]map[string]any, 0, len(order.Items))
@@ -176,12 +171,13 @@ func (c *ClickFiscalClient) SendReceipt(ctx context.Context, txID uuid.UUID) err
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			_ = json.Unmarshal(raw, &answer)
-			if code, exists := answer["error_code"]; exists {
+			if err := json.Unmarshal(raw, &answer); err != nil {
+				answer = map[string]any{"parse_error": err.Error(), "body": string(raw)}
+			} else if code, exists := answer["error_code"]; exists {
 				if num, okNum := code.(float64); okNum && num == 0 {
 					ok = true
 				}
-			} else {
+			} else if answer != nil {
 				ok = true
 			}
 		} else {
@@ -195,9 +191,15 @@ func (c *ClickFiscalClient) SendReceipt(ctx context.Context, txID uuid.UUID) err
 		"items":   items,
 		"answer":  answer,
 	}
-	return c.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+	if err := c.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		return u.Payments().UpdateFiscalData(ctx, tx.ID, fiscalData)
-	})
+	}); err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("click fiscal receipt failed for tx %s", tx.ID)
+	}
+	return nil
 }
 
 func CalculateVAT(amountTiyin int64, vatPercent int) int64 {

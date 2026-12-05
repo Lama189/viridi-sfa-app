@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -100,18 +101,29 @@ func (r *memPayProdRepo) ListByIDs(_ context.Context, _ []uuid.UUID) ([]*domain.
 	return nil, nil
 }
 
-type payUOW struct {
-	uow.UnitOfWork
-	pays   *memPayRepo
-	orders *memPayOrdRepo
-	prods  *memPayProdRepo
-	outbox *memPayOutboxRepo
+type memPayMemberRepo struct {
+	uow.RetailPointMemberRepository
+	allowed bool
 }
 
-func (u *payUOW) Payments() uow.PaymentRepository { return u.pays }
-func (u *payUOW) Orders() uow.OrderRepository     { return u.orders }
-func (u *payUOW) Products() uow.ProductRepository { return u.prods }
-func (u *payUOW) Outbox() uow.OutboxRepository    { return u.outbox }
+func (r *memPayMemberRepo) Exists(_ context.Context, _, _ uuid.UUID) (bool, error) {
+	return r.allowed, nil
+}
+
+type payUOW struct {
+	uow.UnitOfWork
+	pays    *memPayRepo
+	orders  *memPayOrdRepo
+	prods   *memPayProdRepo
+	outbox  *memPayOutboxRepo
+	members *memPayMemberRepo
+}
+
+func (u *payUOW) Payments() uow.PaymentRepository                     { return u.pays }
+func (u *payUOW) Orders() uow.OrderRepository                         { return u.orders }
+func (u *payUOW) Products() uow.ProductRepository                     { return u.prods }
+func (u *payUOW) Outbox() uow.OutboxRepository                        { return u.outbox }
+func (u *payUOW) RetailPointMembers() uow.RetailPointMemberRepository { return u.members }
 
 type payMgr struct{ u *payUOW }
 
@@ -127,9 +139,10 @@ func newTestPaymentsService() (*Service, *payUOW, *domain.Order) {
 			byID:         map[uuid.UUID]*domain.PaymentTransaction{},
 			byProviderTx: map[string]*domain.PaymentTransaction{},
 		},
-		orders: &memPayOrdRepo{items: map[uuid.UUID]*domain.Order{ord.ID: ord}},
-		prods:  &memPayProdRepo{},
-		outbox: &memPayOutboxRepo{},
+		orders:  &memPayOrdRepo{items: map[uuid.UUID]*domain.Order{ord.ID: ord}},
+		members: &memPayMemberRepo{},
+		prods:   &memPayProdRepo{},
+		outbox:  &memPayOutboxRepo{},
 	}
 	svc := NewService(
 		&payMgr{u: u},
@@ -239,5 +252,119 @@ func TestClickPrepareAndComplete(t *testing.T) {
 	})
 	if compResp.Error != 0 || ord.PaymentStatus != domain.PaymentStatusPaid {
 		t.Fatalf("click complete failed: %+v status=%s", compResp, ord.PaymentStatus)
+	}
+}
+
+func TestGenerateCheckoutLinkClientOwnership(t *testing.T) {
+	svc, u, ord := newTestPaymentsService()
+	ctx := context.Background()
+	otherClient := uuid.New()
+
+	if _, err := svc.GenerateCheckoutLink(ctx, CheckoutRequestDTO{
+		OrderID:  ord.ID,
+		Provider: domain.PaymentProviderPayme,
+		ClientID: &otherClient,
+	}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for non-owner client, got %v", err)
+	}
+
+	u.members.allowed = true
+	if _, err := svc.GenerateCheckoutLink(ctx, CheckoutRequestDTO{
+		OrderID:  ord.ID,
+		Provider: domain.PaymentProviderPayme,
+		ClientID: &otherClient,
+	}); err != nil {
+		t.Fatalf("expected retail point member to be allowed, got %v", err)
+	}
+
+	owner := ord.CreatedByID
+	if _, err := svc.GenerateCheckoutLink(ctx, CheckoutRequestDTO{
+		OrderID:  ord.ID,
+		Provider: domain.PaymentProviderPayme,
+		ClientID: &owner,
+	}); err != nil {
+		t.Fatalf("expected order creator to be allowed, got %v", err)
+	}
+}
+
+func TestClickCompleteCancelledOrderRejected(t *testing.T) {
+	svc, u, ord := newTestPaymentsService()
+	ord.PaymentMethod = domain.PaymentMethodClick
+	ctx := context.Background()
+
+	signTime := "2026-12-05 10:00:00"
+	prepareRaw := fmt.Sprintf("2001cs1click-secret%s50000.000%s", ord.ID.String(), signTime)
+	prepareSign := fmt.Sprintf("%x", md5.Sum([]byte(prepareRaw)))
+
+	prepResp := svc.HandleClickPrepare(ctx, ClickFormRequest{
+		ClickTransID: "2001", ClickPaydocID: "9002", ServiceID: "cs1", MerchantTransID: ord.ID.String(),
+		Amount: "50000.00", Action: "0", SignTime: signTime, SignString: prepareSign,
+	})
+	if prepResp.Error != 0 {
+		t.Fatalf("click prepare failed: %+v", prepResp)
+	}
+
+	ord.Status = domain.OrderStatusCancelled
+
+	completeRaw := fmt.Sprintf("2001cs1click-secret%s%s50000.001%s", ord.ID.String(), prepResp.MerchantPrepareID, signTime)
+	completeSign := fmt.Sprintf("%x", md5.Sum([]byte(completeRaw)))
+
+	compResp := svc.HandleClickComplete(ctx, ClickFormRequest{
+		ClickTransID: "2001", ClickPaydocID: "9002", ServiceID: "cs1", MerchantTransID: ord.ID.String(),
+		MerchantPrepareID: prepResp.MerchantPrepareID, Amount: "50000.00",
+		Action: "1", Error: "0", SignTime: signTime, SignString: completeSign,
+	})
+	if compResp.Error != domain.ClickErrBadRequest {
+		t.Fatalf("expected ClickErrBadRequest for cancelled order, got %+v", compResp)
+	}
+	if ord.PaymentStatus == domain.PaymentStatusPaid {
+		t.Fatal("cancelled order must not be marked paid")
+	}
+	tx := u.pays.byProviderTx["2001"]
+	if tx == nil || tx.State != domain.ClickStateCancelled {
+		t.Fatalf("expected tx to be cancelled, got %+v", tx)
+	}
+}
+
+func TestIdempotentRetryMismatchRejected(t *testing.T) {
+	svc, _, ord := newTestPaymentsService()
+	ctx := context.Background()
+
+	resp := svc.HandlePaymeRPC(ctx, PaymeRPCRequest{
+		ID: 1, Method: "CreateTransaction",
+		Params: map[string]any{"id": "payme-tx-dup", "amount": float64(5000000), "account": map[string]any{"order_id": ord.ID.String()}},
+	})
+	if resp.Error != nil {
+		t.Fatalf("initial create failed: %+v", resp.Error)
+	}
+
+	resp = svc.HandlePaymeRPC(ctx, PaymeRPCRequest{
+		ID: 2, Method: "CreateTransaction",
+		Params: map[string]any{"id": "payme-tx-dup", "amount": float64(1000000), "account": map[string]any{"order_id": ord.ID.String()}},
+	})
+	if resp.Error == nil || resp.Error.Code != domain.PaymeErrWrongAmount {
+		t.Fatalf("expected PaymeErrWrongAmount on mismatched retry, got %+v", resp.Error)
+	}
+
+	ord.PaymentMethod = domain.PaymentMethodClick
+	signTime := "2026-12-05 10:00:00"
+	prepareRaw := fmt.Sprintf("3001cs1click-secret%s50000.000%s", ord.ID.String(), signTime)
+	prepareSign := fmt.Sprintf("%x", md5.Sum([]byte(prepareRaw)))
+	prepResp := svc.HandleClickPrepare(ctx, ClickFormRequest{
+		ClickTransID: "3001", ClickPaydocID: "9003", ServiceID: "cs1", MerchantTransID: ord.ID.String(),
+		Amount: "50000.00", Action: "0", SignTime: signTime, SignString: prepareSign,
+	})
+	if prepResp.Error != 0 {
+		t.Fatalf("initial click prepare failed: %+v", prepResp)
+	}
+
+	badAmtRaw := fmt.Sprintf("3001cs1click-secret%s10000.000%s", ord.ID.String(), signTime)
+	badAmtSign := fmt.Sprintf("%x", md5.Sum([]byte(badAmtRaw)))
+	prepMismatch := svc.HandleClickPrepare(ctx, ClickFormRequest{
+		ClickTransID: "3001", ClickPaydocID: "9003", ServiceID: "cs1", MerchantTransID: ord.ID.String(),
+		Amount: "10000.00", Action: "0", SignTime: signTime, SignString: badAmtSign,
+	})
+	if prepMismatch.Error != domain.ClickErrWrongAmount {
+		t.Fatalf("expected ClickErrWrongAmount on mismatched retry, got %+v", prepMismatch)
 	}
 }

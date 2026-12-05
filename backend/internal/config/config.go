@@ -57,12 +57,12 @@ type StorageConfig struct {
 }
 
 type AuthConfig struct {
-	SecretKey               string        `env:"SECRET_KEY" env-default:""`
-	InviteCodeSecretKey     string        `env:"INVITE_CODE_SECRET_KEY" env-default:""`
-	AccessTokenExpireMin    int           `env:"ACCESS_TOKEN_EXPIRE_MINUTES" env-default:"15"`
-	RefreshTokenExpireDays  int           `env:"REFRESH_TOKEN_EXPIRE_DAYS" env-default:"30"`
-	AccessTokenTTL          time.Duration `env:"-"`
-	RefreshTokenTTL         time.Duration `env:"-"`
+	SecretKey              string        `env:"SECRET_KEY" env-default:""`
+	InviteCodeSecretKey    string        `env:"INVITE_CODE_SECRET_KEY" env-default:""`
+	AccessTokenExpireMin   int           `env:"ACCESS_TOKEN_EXPIRE_MINUTES" env-default:"15"`
+	RefreshTokenExpireDays int           `env:"REFRESH_TOKEN_EXPIRE_DAYS" env-default:"30"`
+	AccessTokenTTL         time.Duration `env:"-"`
+	RefreshTokenTTL        time.Duration `env:"-"`
 }
 
 type FirebaseConfig struct {

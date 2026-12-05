@@ -23,17 +23,17 @@ import (
 )
 
 var (
-	ErrInvalidToken      = errors.New("invalid or expired token")
-	ErrInvalidInitData   = errors.New("invalid telegram initData")
-	ErrMissingBotToken   = errors.New("telegram bot token is not configured")
-	ErrInvalidInviteKey  = errors.New("invalid invite code secret key")
+	ErrInvalidToken     = errors.New("invalid or expired token")
+	ErrInvalidInitData  = errors.New("invalid telegram initData")
+	ErrMissingBotToken  = errors.New("telegram bot token is not configured")
+	ErrInvalidInviteKey = errors.New("invalid invite code secret key")
 )
 
 type Utils struct {
-	secretKey           []byte
-	inviteKey           [32]byte
-	accessTokenTTL      time.Duration
-	refreshTokenTTL     time.Duration
+	secretKey       []byte
+	inviteKey       [32]byte
+	accessTokenTTL  time.Duration
+	refreshTokenTTL time.Duration
 }
 
 func NewUtils(cfg config.AuthConfig) *Utils {

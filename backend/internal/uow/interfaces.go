@@ -50,9 +50,9 @@ type RetailPointDebtor struct {
 }
 
 type StockSummary struct {
-	Warehouse        *domain.WarehouseShort
-	Quantity         int
-	ReservedQuantity int
+	Warehouse         *domain.WarehouseShort
+	Quantity          int
+	ReservedQuantity  int
 	AvailableQuantity int
 }
 

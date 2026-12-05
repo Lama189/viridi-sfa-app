@@ -76,7 +76,7 @@ func (r *RateLimiter) Allow(ctx context.Context, key string, limit, windowSec in
 		if r.logger != nil {
 			r.logger.Error("failed to check rate limit", slog.String("key", key), slog.Any("error", err))
 		}
-		return true, nil // fail-open like Python implementation
+		return true, nil
 	}
 	return res == 1, nil
 }

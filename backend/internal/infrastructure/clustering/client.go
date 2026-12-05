@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	territoriesv1 "github.com/Lama189/viridi-sfa-app/gen/go/territories/v1"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
+	territoriesv1 "github.com/Lama189/viridi-sfa-app/gen/go/territories/v1"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"google.golang.org/grpc"

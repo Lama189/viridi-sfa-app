@@ -34,6 +34,7 @@ type UnitOfWork interface {
 	Notifications() NotificationRepository
 	EmployeeDevices() EmployeeDeviceRepository
 	Outbox() OutboxRepository
+	Payments() PaymentRepository
 }
 
 type Manager interface {
@@ -309,4 +310,17 @@ type OutboxRepository interface {
 	Add(ctx context.Context, msg *domain.OutboxMessage) error
 	ListUnprocessed(ctx context.Context, limit int) ([]*domain.OutboxMessage, error)
 	MarkProcessed(ctx context.Context, id uuid.UUID) error
+}
+
+type PaymentRepository interface {
+	Add(ctx context.Context, tx *domain.PaymentTransaction) error
+	GetByID(ctx context.Context, id uuid.UUID) (*domain.PaymentTransaction, error)
+	GetByProviderExternalID(ctx context.Context, provider domain.PaymentProvider, externalID string) (*domain.PaymentTransaction, error)
+	GetByProviderExternalIDForUpdate(ctx context.Context, provider domain.PaymentProvider, externalID string) (*domain.PaymentTransaction, error)
+	HasActiveTransaction(ctx context.Context, orderID uuid.UUID, provider domain.PaymentProvider, minCreateTimeMs int64) (bool, error)
+	ListPaymeByPeriod(ctx context.Context, fromMs, toMs int64) ([]*domain.PaymentTransaction, error)
+	Update(ctx context.Context, tx *domain.PaymentTransaction) error
+	UpdateFiscalData(ctx context.Context, id uuid.UUID, fiscalData map[string]any) error
+	GetPaymeKey(ctx context.Context) (*domain.PaymeKey, error)
+	UpsertPaymeKey(ctx context.Context, key *domain.PaymeKey) error
 }

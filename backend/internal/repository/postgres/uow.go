@@ -35,6 +35,7 @@ type pgxUnitOfWork struct {
 	notifications          uow.NotificationRepository
 	employeeDevices        uow.EmployeeDeviceRepository
 	outbox                 uow.OutboxRepository
+	payments               uow.PaymentRepository
 }
 
 func newPgxUnitOfWork(tx pgx.Tx) *pgxUnitOfWork {
@@ -207,6 +208,13 @@ func (u *pgxUnitOfWork) Outbox() uow.OutboxRepository {
 		u.outbox = NewOutboxRepository(u.tx)
 	}
 	return u.outbox
+}
+
+func (u *pgxUnitOfWork) Payments() uow.PaymentRepository {
+	if u.payments == nil {
+		u.payments = NewPaymentRepository(u.tx)
+	}
+	return u.payments
 }
 
 type UnitOfWorkManager struct {

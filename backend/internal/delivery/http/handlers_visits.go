@@ -8,6 +8,7 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/analytics"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/visits"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -168,6 +169,69 @@ func (h *VisitHandlers) DetachMedia(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNoContent, nil)
 }
 
+func (h *VisitHandlers) ListVisitMedia(w http.ResponseWriter, r *http.Request) {
+	visitID, err := parseUUIDParam(r, "visit_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := h.visitsSvc.ListVisitMedia(r.Context(), visitID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *VisitHandlers) ListRetailPointDebts(w http.ResponseWriter, r *http.Request) {
+	rpID, err := parseUUIDParam(r, "retail_point_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := h.visitsSvc.ListVisitDebtsByRetailPoint(r.Context(), rpID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *VisitHandlers) UpdateDebt(w http.ResponseWriter, r *http.Request) {
+	debtID, err := parseUUIDParam(r, "debt_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var req struct {
+		Amount  *decimal.Decimal `json:"amount"`
+		Comment *string          `json:"comment"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, domain.ErrValidation)
+		return
+	}
+	d, err := h.visitsSvc.UpdateVisitDebt(r.Context(), debtID, req.Amount, req.Comment)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (h *VisitHandlers) DeleteDebt(w http.ResponseWriter, r *http.Request) {
+	debtID, err := parseUUIDParam(r, "debt_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := h.visitsSvc.DeleteVisitDebt(r.Context(), debtID); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusNoContent, nil)
+}
+
 // --- Visit Plans & Routes ---
 
 func (h *VisitHandlers) ListMyVisitPlans(w http.ResponseWriter, r *http.Request) {
@@ -192,6 +256,64 @@ func (h *VisitHandlers) GetVisitPlanByID(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, p)
+}
+
+func (h *VisitHandlers) GetTodayVisitPlan(w http.ResponseWriter, r *http.Request) {
+	emp := getEmployee(r.Context())
+	p, err := h.visitsSvc.GetVisitPlanByEmployeeAndDate(r.Context(), emp.ID, time.Now().UTC().Truncate(24*time.Hour))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (h *VisitHandlers) GetVisitPlanByDate(w http.ResponseWriter, r *http.Request) {
+	emp := getEmployee(r.Context())
+	raw := chi.URLParam(r, "plan_date")
+	planDate, err := time.Parse("2006-01-02", raw)
+	if err != nil {
+		// Fallback: if someone passes UUID plan_id, support it cleanly
+		if id, uuidErr := uuid.Parse(raw); uuidErr == nil {
+			p, err := h.visitsSvc.GetVisitPlanByID(r.Context(), id)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, p)
+			return
+		}
+		writeError(w, domain.ErrValidation)
+		return
+	}
+	p, err := h.visitsSvc.GetVisitPlanByEmployeeAndDate(r.Context(), emp.ID, planDate)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (h *VisitHandlers) GenerateVisitPlanForEmployee(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EmployeeID uuid.UUID `json:"employee_id"`
+		PlanDate   string    `json:"plan_date"`
+	}
+	if err := decodeJSON(r, &req); err != nil || req.EmployeeID == uuid.Nil {
+		writeError(w, domain.ErrValidation)
+		return
+	}
+	planDate, err := time.Parse("2006-01-02", req.PlanDate)
+	if err != nil {
+		writeError(w, domain.ErrValidation)
+		return
+	}
+	p, err := h.visitsSvc.GenerateVisitPlanForEmployee(r.Context(), req.EmployeeID, planDate)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, p)
 }
 
 func (h *VisitHandlers) GenerateRoutes(w http.ResponseWriter, r *http.Request) {

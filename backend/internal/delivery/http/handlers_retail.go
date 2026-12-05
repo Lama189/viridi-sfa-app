@@ -6,6 +6,7 @@ import (
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/retail"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -250,4 +251,49 @@ func (h *RetailHandlers) RemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *RetailHandlers) ListRetailPointsByWeekday(w http.ResponseWriter, r *http.Request) {
+	emp := getEmployee(r.Context())
+	raw := chi.URLParam(r, "weekday")
+	wd, err := strconv.Atoi(raw)
+	if err != nil || wd < 0 || wd > 6 {
+		writeError(w, domain.ErrValidation)
+		return
+	}
+	list, err := h.svc.ListRetailPointsByEmployeeAndWeekday(r.Context(), emp.ID, domain.Weekday(wd), true)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *RetailHandlers) LeaveRetailPointByClient(w http.ResponseWriter, r *http.Request) {
+	clientID, err := parseUUIDParam(r, "client_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if cl := getClient(r.Context()); cl != nil && cl.ID != clientID {
+		writeError(w, domain.ErrForbidden)
+		return
+	}
+	if err := h.svc.LeaveRetailPointByClient(r.Context(), clientID); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status":  "success",
+		"message": "Successfully left retail point",
+	})
+}
+
+func (h *RetailHandlers) B2CListRetailPoints(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.ListActiveRetailPointsForB2C(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }

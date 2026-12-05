@@ -51,13 +51,15 @@ func main() {
 	}
 
 	var rateLimiter *redis.RateLimiter
+	var authCache *redis.AuthCache
 	if cfg.Redis.URL != "" {
 		redisClient, err := redis.NewClient(ctx, cfg.Redis.URL)
 		if err != nil {
-			log.Warn("failed to init redis, rate limiting disabled", slog.Any("error", err))
+			log.Warn("failed to init redis, rate limiting and auth cache disabled", slog.Any("error", err))
 		} else {
 			defer redisClient.Close()
 			rateLimiter = redis.NewRateLimiter(redisClient, log.With("component", "rate_limiter"))
+			authCache = redis.NewAuthCache(redisClient, log.With("component", "auth_cache"))
 		}
 	}
 
@@ -79,7 +81,8 @@ func main() {
 	uowManager := postgres.NewUnitOfWorkManager(pgPool)
 	sec := security.NewUtils(cfg.Auth)
 
-	authSvc := auth.NewService(uowManager, sec, cfg.Telegram.BotToken, log.With("component", "auth_service"))
+	authSvc := auth.NewService(uowManager, sec, cfg.Telegram.BotToken, log.With("component", "auth_service")).
+		WithCache(authCache, cfg.Auth.RefreshTokenExpireDays)
 	catalogSvc := catalog.NewService(uowManager, minioStore, log.With("component", "catalog_service"))
 	retailSvc := retail.NewService(uowManager, sec, log.With("component", "retail_service"))
 	ordersSvc := orders.NewService(uowManager, catalogSvc, log.With("component", "orders_service"))

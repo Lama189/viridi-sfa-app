@@ -150,6 +150,108 @@ func (h *OrderHandlers) MarkOrderPaid(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, o)
 }
 
+func (h *OrderHandlers) GetOrdersCounters(w http.ResponseWriter, r *http.Request) {
+	emp := getEmployee(r.Context())
+	var empID *uuid.UUID
+	if emp != nil {
+		empID = &emp.ID
+	}
+	counts, err := h.svc.GetCountsByStatus(r.Context(), empID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, counts)
+}
+
+func (h *OrderHandlers) LoadTodayOrders(w http.ResponseWriter, r *http.Request) {
+	emp := getEmployee(r.Context())
+	list, err := h.svc.LoadTodayOrders(r.Context(), emp.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *OrderHandlers) CancelOrderByClient(w http.ResponseWriter, r *http.Request) {
+	cl := getClient(r.Context())
+	if cl == nil {
+		writeError(w, domain.ErrUnauthorized)
+		return
+	}
+	orderID, err := parseUUIDParam(r, "order_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if _, err := h.svc.CancelOrderForClient(r.Context(), orderID, cl.ID); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusNoContent, nil)
+}
+
+func parseOrderStatuses(r *http.Request) []domain.OrderStatus {
+	var statuses []domain.OrderStatus
+	for _, s := range append(r.URL.Query()["statuses"], r.URL.Query()["status"]...) {
+		if s != "" {
+			statuses = append(statuses, domain.OrderStatus(s))
+		}
+	}
+	return statuses
+}
+
+func (h *OrderHandlers) ListOrdersByClientID(w http.ResponseWriter, r *http.Request) {
+	clientID, err := parseUUIDParam(r, "client_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if cl := getClient(r.Context()); cl != nil && cl.ID != clientID {
+		writeError(w, domain.ErrForbidden)
+		return
+	}
+	list, err := h.svc.ListOrdersByClient(r.Context(), clientID, parseOrderStatuses(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *OrderHandlers) ListOrdersByClientRetailPoint(w http.ResponseWriter, r *http.Request) {
+	clientID, err := parseUUIDParam(r, "client_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if cl := getClient(r.Context()); cl != nil && cl.ID != clientID {
+		writeError(w, domain.ErrForbidden)
+		return
+	}
+	list, err := h.svc.ListOrdersByClientRetailPoint(r.Context(), clientID, parseOrderStatuses(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *OrderHandlers) ListOrdersByRetailPoint(w http.ResponseWriter, r *http.Request) {
+	rpID, err := parseUUIDParam(r, "retail_point_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := h.svc.ListOrdersByRetailPoint(r.Context(), rpID, parseOrderStatuses(r))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
 // --- B2C Integration ---
 
 func (h *OrderHandlers) B2CCheckStocks(w http.ResponseWriter, r *http.Request) {

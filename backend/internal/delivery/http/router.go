@@ -68,6 +68,7 @@ func NewRouter(d RouterDeps) http.Handler {
 
 	empAuth := AuthEmployeeMiddleware(d.Security, d.AuthSvc)
 	cliAuth := AuthClientMiddleware(d.Security, d.AuthSvc)
+	anyAuth := AuthAnyUserMiddleware(d.Security, d.AuthSvc)
 	b2cAuth := AuthB2CAPIKeyMiddleware(d.Config.B2C.ServiceAPIKey)
 	adminOnly := RequireRoles(domain.EmployeeRoleAdmin)
 
@@ -79,8 +80,9 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(empAuth)
 			r.Get("/me", authH.MeEmployee)
-			r.Post("/devices", authH.RegisterDevice)
-			r.Delete("/devices", authH.RemoveDevice)
+			r.Post("/fcm-token", authH.RegisterDevice)
+			r.Delete("/fcm-token", authH.RemoveDevice)
+			r.Get("/devices", authH.ListMyDevices)
 			r.Get("/", authH.ListEmployees)
 			r.Get("/{employee_id}", authH.GetEmployee)
 			r.With(adminOnly).Patch("/{employee_id}", authH.UpdateEmployee)
@@ -92,12 +94,19 @@ func NewRouter(d RouterDeps) http.Handler {
 	r.Route("/api/v1/clients", func(r chi.Router) {
 		r.Post("/register", authH.RegisterClient)
 		r.Post("/login", authH.LoginClient)
-		r.Post("/telegram-auth", authH.LoginClientTelegram)
+		r.Post("/telegram-login", authH.LoginClientTelegram)
+		r.Post("/join-by-invite", authH.JoinByInvite)
+		r.Get("/by-telegram/{telegram_chat_id}", authH.GetClientByTelegramChatID)
 		r.Post("/refresh", authH.RefreshClient)
 		r.Group(func(r chi.Router) {
 			r.Use(cliAuth)
 			r.Get("/me", authH.MeClient)
-			r.Post("/invite-codes/activate", retH.ActivateInviteCode)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(anyAuth)
+			r.Post("/{client_id}/leave-retail-point", retH.LeaveRetailPointByClient)
+			r.Get("/{client_id}/orders", ordH.ListOrdersByClientID)
+			r.Get("/{client_id}/retail-point/orders", ordH.ListOrdersByClientRetailPoint)
 		})
 		r.Group(func(r chi.Router) {
 			r.Use(empAuth)
@@ -147,23 +156,24 @@ func NewRouter(d RouterDeps) http.Handler {
 	r.Route("/api/v1/stocks", func(r chi.Router) {
 		r.Use(empAuth)
 		r.Post("/", catH.CreateStock)
-		r.Post("/increase", catH.IncreaseStock)
+		r.Post("/replenish", catH.IncreaseStock)
 		r.Post("/adjust", catH.AdjustStock)
 		r.Post("/write-off", catH.WriteOffStock)
-		r.Get("/warehouse/{warehouse_id}", catH.GetStocksByWarehouse)
+		r.Get("/", catH.GetStocksByWarehouse)
 		r.Get("/transactions", catH.ListStockTransactions)
 	})
 
 	// Media
 	r.Route("/api/v1/media", func(r chi.Router) {
-		r.Get("/{media_id}", catH.GetMediaContent)
+		r.Get("/{media_id}/content", catH.GetMediaContent)
 		r.Get("/{media_id}/thumbnail", catH.GetMediaThumbnail)
-		r.With(empAuth).Post("/", catH.UploadMedia)
+		r.With(empAuth).Post("/upload", catH.UploadMedia)
 	})
 
 	// Retail Points
 	r.Route("/api/v1/retail_points", func(r chi.Router) {
 		r.Use(empAuth)
+		r.Get("/by-weekday/{weekday}", retH.ListRetailPointsByWeekday)
 		r.Post("/", retH.CreateRetailPoint)
 		r.Post("/bulk", retH.BulkCreateRetailPoints)
 		r.Get("/", retH.ListRetailPoints)
@@ -173,10 +183,12 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Get("/{retail_point_id}/details", retH.GetRetailPointDetails)
 		r.Patch("/{retail_point_id}", retH.UpdateRetailPoint)
 		r.Delete("/{retail_point_id}", retH.DeleteRetailPoint)
-		r.Post("/{retail_point_id}/assign", retH.AssignEmployee)
-		r.Get("/{retail_point_id}/invite-code", retH.GetInviteCode)
-		r.Post("/{retail_point_id}/invite-code/regenerate", retH.RegenerateInviteCode)
+		r.Post("/{retail_point_id}/assign-agent", retH.AssignEmployee)
+		r.Get("/{retail_point_id}/code", retH.GetInviteCode)
+		r.Post("/{retail_point_id}/code/regenerate", retH.RegenerateInviteCode)
 		r.Get("/{retail_point_id}/members", retH.ListMembers)
+		r.Get("/{retail_point_id}/debts", visH.ListRetailPointDebts)
+		r.Get("/{retail_point_id}/orders", ordH.ListOrdersByRetailPoint)
 		r.Delete("/members/{member_id}", retH.RemoveMember)
 	})
 
@@ -184,14 +196,17 @@ func NewRouter(d RouterDeps) http.Handler {
 	r.Route("/api/v1/orders", func(r chi.Router) {
 		r.With(cliAuth).Post("/client", ordH.CreateOrderByClient)
 		r.With(cliAuth).Get("/client/my", ordH.ListMyClientOrders)
+		r.With(cliAuth).Delete("/{order_id}", ordH.CancelOrderByClient)
 		r.Group(func(r chi.Router) {
 			r.Use(empAuth)
 			r.Post("/", ordH.CreateOrderByEmployee)
 			r.Get("/", ordH.ListOrders)
+			r.Get("/counters", ordH.GetOrdersCounters)
+			r.Post("/load-today", ordH.LoadTodayOrders)
 			r.Get("/{order_id}", ordH.GetOrder)
 			r.Post("/{order_id}/confirm", ordH.Transition("confirm"))
 			r.Post("/{order_id}/start-assembly", ordH.Transition("start_assembly"))
-			r.Post("/{order_id}/complete-assembly", ordH.Transition("complete_assembly"))
+			r.Post("/{order_id}/assemble", ordH.Transition("complete_assembly"))
 			r.Post("/{order_id}/load", ordH.Transition("load"))
 			r.Post("/{order_id}/ship", ordH.Transition("ship"))
 			r.Post("/{order_id}/deliver", ordH.Transition("deliver"))
@@ -207,6 +222,7 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Post("/stocks/reserve", ordH.B2CReserveStocks)
 		r.Post("/stocks/commit", ordH.B2CCommitStocks)
 		r.Post("/stocks/release", ordH.B2CReleaseStocks)
+		r.Get("/retail-points", retH.B2CListRetailPoints)
 	})
 
 	// Visits
@@ -217,16 +233,22 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Post("/{visit_id}/cancel", visH.CancelVisit)
 		r.Get("/", visH.ListVisits)
 		r.Get("/{visit_id}", visH.GetVisitDetails)
+		r.Get("/{visit_id}/details", visH.GetVisitDetails)
 		r.Post("/{visit_id}/debts", visH.AddDebt)
+		r.Patch("/debts/{debt_id}", visH.UpdateDebt)
+		r.Delete("/debts/{debt_id}", visH.DeleteDebt)
 		r.Post("/{visit_id}/media", visH.AttachMedia)
+		r.Get("/{visit_id}/media", visH.ListVisitMedia)
 		r.Delete("/{visit_id}/media/{media_id}", visH.DetachMedia)
 	})
 
 	// Visit Plans
 	r.Route("/api/v1/visit-plans", func(r chi.Router) {
 		r.Use(empAuth)
+		r.Get("/today", visH.GetTodayVisitPlan)
 		r.Get("/my", visH.ListMyVisitPlans)
-		r.Get("/{plan_id}", visH.GetVisitPlanByID)
+		r.Get("/{plan_date}", visH.GetVisitPlanByDate)
+		r.With(adminOnly).Post("/generate", visH.GenerateVisitPlanForEmployee)
 		r.With(adminOnly).Post("/generate-routes", visH.GenerateRoutes)
 		r.With(adminOnly).Post("/clear-routes", visH.ClearRoutes)
 	})
@@ -244,7 +266,7 @@ func NewRouter(d RouterDeps) http.Handler {
 	// Dashboard
 	r.Route("/api/v1/dashboard", func(r chi.Router) {
 		r.Use(empAuth)
-		r.Get("/employee", visH.EmployeeDashboard)
+		r.Get("/", visH.EmployeeDashboard)
 		r.Get("/daily-report", visH.DailyReport)
 	})
 

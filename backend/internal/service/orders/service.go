@@ -195,6 +195,118 @@ func (s *Service) ListOrdersByRetailPoint(ctx context.Context, retailPointID uui
 	return toOutputOrderDTOs(res), nil
 }
 
+func (s *Service) ListOrdersByClientRetailPoint(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*OrderOutputDTO, error) {
+	var res []*domain.Order
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		memberships, err := u.RetailPointMembers().GetByClientID(ctx, clientID)
+		if err != nil {
+			return err
+		}
+		if len(memberships) == 0 {
+			res = []*domain.Order{}
+			return nil
+		}
+		rpIDs := make([]uuid.UUID, 0, len(memberships))
+		for _, m := range memberships {
+			rpIDs = append(rpIDs, m.RetailPointID)
+		}
+		list, err := u.Orders().ListByRetailPoints(ctx, rpIDs, statuses)
+		res = list
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toOutputOrderDTOs(res), nil
+}
+
+func (s *Service) GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error) {
+	var res map[domain.OrderStatus]int
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		counts, err := u.Orders().GetCountsByStatus(ctx, employeeID)
+		res = counts
+		return err
+	})
+	return res, err
+}
+
+func (s *Service) CancelOrderForClient(ctx context.Context, orderID, clientID uuid.UUID) (*OrderOutputDTO, error) {
+	var allowed bool
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		o, err := u.Orders().GetByID(ctx, orderID)
+		if err != nil {
+			return err
+		}
+		if o == nil {
+			return domain.ErrOrderNotFound
+		}
+		if o.CreatedByID == clientID {
+			allowed = true
+			return nil
+		}
+		exists, err := u.RetailPointMembers().Exists(ctx, o.RetailPointID, clientID)
+		if err != nil {
+			return err
+		}
+		allowed = exists
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, fmt.Errorf("forbidden: not your order")
+	}
+	return s.TransitionOrderStatus(ctx, orderID, clientID, "cancel", nil)
+}
+
+func (s *Service) LoadTodayOrders(ctx context.Context, employeeID uuid.UUID) ([]*OrderOutputDTO, error) {
+	var res []*domain.Order
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		today := time.Now().UTC().Truncate(24 * time.Hour)
+		plan, err := u.VisitPlans().GetByEmployeeAndDate(ctx, employeeID, today)
+		if err != nil {
+			return err
+		}
+		if plan == nil {
+			res = []*domain.Order{}
+			return nil
+		}
+		list, err := u.Orders().ListByPlannedVisit(ctx, plan.ID, []domain.OrderStatus{domain.OrderStatusAssembled})
+		if err != nil {
+			return err
+		}
+		for _, o := range list {
+			if err := o.Load(); err != nil {
+				return err
+			}
+			if err := u.Orders().Update(ctx, o); err != nil {
+				return err
+			}
+			msg := domain.NewOutboxMessage(
+				string(domain.OrderEventLoaded),
+				domain.AggregateOrder,
+				o.ID,
+				map[string]any{
+					"order_id":        o.ID.String(),
+					"retail_point_id": o.RetailPointID.String(),
+					"status":          string(o.Status),
+				},
+				time.Now().UTC(),
+			)
+			if err := u.Outbox().Add(ctx, msg); err != nil {
+				return err
+			}
+		}
+		res = list
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toOutputOrderDTOs(res), nil
+}
+
 func (s *Service) TransitionOrderStatus(
 	ctx context.Context,
 	orderID uuid.UUID,

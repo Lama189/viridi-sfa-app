@@ -497,3 +497,42 @@ func (s *Service) RemoveMember(ctx context.Context, memberID uuid.UUID) error {
 		return u.RetailPointMembers().Delete(ctx, memberID)
 	})
 }
+
+func (s *Service) ListRetailPointsByEmployeeAndWeekday(ctx context.Context, employeeID uuid.UUID, weekday domain.Weekday, onlyActive bool) ([]*RetailPointOutputDTO, error) {
+	var res []*domain.RetailPoint
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		list, err := u.RetailPoints().ListByEmployeeAndWeekday(ctx, employeeID, weekday, onlyActive)
+		res = list
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toOutputRetailPointDTOs(res), nil
+}
+
+func (s *Service) LeaveRetailPointByClient(ctx context.Context, clientID uuid.UUID) error {
+	return s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		c, err := u.Clients().GetByID(ctx, clientID)
+		if err != nil {
+			return err
+		}
+		if c == nil {
+			return domain.ErrUserNotFound
+		}
+		memberships, err := u.RetailPointMembers().GetByClientID(ctx, clientID)
+		if err != nil {
+			return err
+		}
+		for _, m := range memberships {
+			if err := u.RetailPointMembers().Delete(ctx, m.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Service) ListActiveRetailPointsForB2C(ctx context.Context) ([]*RetailPointOutputDTO, error) {
+	return s.ListRetailPoints(ctx, true)
+}

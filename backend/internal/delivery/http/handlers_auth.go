@@ -2,9 +2,12 @@ package http
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/auth"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 )
 
 type AuthHandlers struct {
@@ -110,18 +113,32 @@ func (h *AuthHandlers) RegisterDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandlers) RemoveDevice(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		FCMToken string `json:"fcm_token"`
+	fcmToken := r.URL.Query().Get("fcm_token")
+	if fcmToken == "" {
+		var req struct {
+			FCMToken string `json:"fcm_token"`
+		}
+		if err := decodeJSON(r, &req); err != nil || req.FCMToken == "" {
+			writeError(w, domain.ErrValidation)
+			return
+		}
+		fcmToken = req.FCMToken
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, domain.ErrValidation)
-		return
-	}
-	if err := h.svc.RemoveDevice(r.Context(), req.FCMToken); err != nil {
+	if err := h.svc.RemoveDevice(r.Context(), fcmToken); err != nil {
 		writeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *AuthHandlers) ListMyDevices(w http.ResponseWriter, r *http.Request) {
+	emp := getEmployee(r.Context())
+	list, err := h.svc.ListDevicesByEmployee(r.Context(), emp.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (h *AuthHandlers) ListEmployees(w http.ResponseWriter, r *http.Request) {
@@ -276,6 +293,47 @@ func (h *AuthHandlers) MeClient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, full)
+}
+
+func (h *AuthHandlers) JoinByInvite(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		InviteCode     string     `json:"invite_code"`
+		TelegramChatID *int64     `json:"telegram_chat_id"`
+		ClientID       *uuid.UUID `json:"client_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil || req.InviteCode == "" {
+		writeError(w, domain.ErrValidation)
+		return
+	}
+	res, err := h.svc.JoinByInvite(r.Context(), req.InviteCode, req.TelegramChatID, req.ClientID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *AuthHandlers) GetClientByTelegramChatID(w http.ResponseWriter, r *http.Request) {
+	raw := chi.URLParam(r, "telegram_chat_id")
+	chatID, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		writeError(w, domain.ErrValidation)
+		return
+	}
+	c, rpID, err := h.svc.GetClientWithMembershipByTelegramChatID(r.Context(), chatID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":               c.ID,
+		"phone":            c.Phone,
+		"full_name":        c.FullName,
+		"telegram_chat_id": c.TelegramChatID,
+		"is_active":        c.IsActive,
+		"has_retail_point": rpID != nil,
+		"retail_point_id":  rpID,
+	})
 }
 
 func (h *AuthHandlers) ListClients(w http.ResponseWriter, r *http.Request) {

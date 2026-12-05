@@ -322,10 +322,20 @@ func (h *CatalogHandlers) WriteOffStock(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *CatalogHandlers) GetStocksByWarehouse(w http.ResponseWriter, r *http.Request) {
-	whID, err := parseUUIDParam(r, "warehouse_id")
-	if err != nil {
-		writeError(w, err)
-		return
+	var whID uuid.UUID
+	var err error
+	if q := r.URL.Query().Get("warehouse_id"); q != "" {
+		whID, err = uuid.Parse(q)
+		if err != nil {
+			writeError(w, domain.ErrValidation)
+			return
+		}
+	} else {
+		whID, err = parseUUIDParam(r, "warehouse_id")
+		if err != nil {
+			writeError(w, err)
+			return
+		}
 	}
 	list, err := h.svc.GetStocksByWarehouse(r.Context(), whID)
 	if err != nil {

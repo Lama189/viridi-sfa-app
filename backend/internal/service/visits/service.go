@@ -282,6 +282,89 @@ func (s *Service) DetachVisitMedia(ctx context.Context, visitID, mediaID uuid.UU
 	})
 }
 
+func (s *Service) ListVisitMedia(ctx context.Context, visitID uuid.UUID) ([]*VisitMediaOutputDTO, error) {
+	var res []*VisitMediaOutputDTO
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		list, err := u.VisitMedia().ListByVisit(ctx, visitID)
+		if err != nil {
+			return err
+		}
+		res = make([]*VisitMediaOutputDTO, 0, len(list))
+		for _, m := range list {
+			res = append(res, toOutputVisitMediaDTO(m))
+		}
+		return nil
+	})
+	return res, err
+}
+
+func (s *Service) ListVisitDebtsByRetailPoint(ctx context.Context, retailPointID uuid.UUID) ([]*VisitDebtOutputDTO, error) {
+	var res []*VisitDebtOutputDTO
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		list, err := u.VisitDebts().ListByRetailPoint(ctx, retailPointID)
+		if err != nil {
+			return err
+		}
+		res = make([]*VisitDebtOutputDTO, 0, len(list))
+		for _, d := range list {
+			res = append(res, toOutputVisitDebtDTO(d))
+		}
+		return nil
+	})
+	return res, err
+}
+
+func (s *Service) GenerateVisitPlanForEmployee(ctx context.Context, employeeID uuid.UUID, planDate time.Time) (*VisitPlanOutputDTO, error) {
+	var res *domain.VisitPlan
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		dateOnly := planDate.UTC().Truncate(24 * time.Hour)
+		existing, err := u.VisitPlans().GetByEmployeeAndDate(ctx, employeeID, dateOnly)
+		if err != nil {
+			return err
+		}
+		var plan *domain.VisitPlan
+		if existing != nil {
+			if err := u.VisitPlanItems().DeleteByPlan(ctx, existing.ID); err != nil {
+				return err
+			}
+			plan = existing
+			plan.Items = nil
+		} else {
+			plan = domain.NewVisitPlan(employeeID, dateOnly)
+			if err := u.VisitPlans().Add(ctx, plan); err != nil {
+				return err
+			}
+		}
+
+		// Go Weekday: Sunday=0..Saturday=6; Python Weekday: Monday=0..Sunday=6
+		pyWeekday := domain.Weekday((int(dateOnly.Weekday()) + 6) % 7)
+		points, err := u.RetailPoints().ListByEmployeeAndWeekday(ctx, employeeID, pyWeekday, true)
+		if err != nil {
+			return err
+		}
+		sort.Slice(points, func(i, j int) bool {
+			return points[i].Address < points[j].Address
+		})
+		items := make([]*domain.VisitPlanItem, 0, len(points))
+		for idx, pt := range points {
+			it, err := domain.NewVisitPlanItem(plan.ID, pt.ID, idx+1)
+			if err != nil {
+				return err
+			}
+			items = append(items, it)
+		}
+		if len(items) > 0 {
+			if err := u.VisitPlanItems().AddMany(ctx, items); err != nil {
+				return err
+			}
+		}
+		plan.Items = items
+		res = plan
+		return nil
+	})
+	return toOutputVisitPlanDTO(res), err
+}
+
 // --- Visit Plans & Schedule Rules ---
 
 func (s *Service) GetVisitPlanByID(ctx context.Context, id uuid.UUID) (*VisitPlanOutputDTO, error) {

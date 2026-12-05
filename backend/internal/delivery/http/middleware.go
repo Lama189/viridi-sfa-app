@@ -190,7 +190,7 @@ func AuthEmployeeMiddleware(sec *security.Utils, authSvc *auth.Service) func(htt
 				writeError(w, domain.ErrUnauthorized)
 				return
 			}
-			emp, err := authSvc.GetEmployee(r.Context(), empID)
+			emp, err := authSvc.GetAuthenticatedEmployee(r.Context(), empID)
 			if err != nil {
 				writeError(w, domain.ErrUnauthorized)
 				return
@@ -199,13 +199,7 @@ func AuthEmployeeMiddleware(sec *security.Utils, authSvc *auth.Service) func(htt
 				writeError(w, domain.ErrUserNotActive)
 				return
 			}
-			ctx := context.WithValue(r.Context(), ctxKeyEmployee, &domain.AuthenticatedEmployee{
-				ID:       emp.ID,
-				Phone:    emp.Phone,
-				FullName: emp.FullName,
-				Role:     emp.Role,
-				IsActive: emp.IsActive,
-			})
+			ctx := context.WithValue(r.Context(), ctxKeyEmployee, emp)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -251,7 +245,7 @@ func AuthClientMiddleware(sec *security.Utils, authSvc *auth.Service) func(http.
 				writeError(w, domain.ErrUnauthorized)
 				return
 			}
-			cl, err := authSvc.GetClient(r.Context(), clientID)
+			cl, err := authSvc.GetAuthenticatedClient(r.Context(), clientID)
 			if err != nil {
 				writeError(w, domain.ErrUnauthorized)
 				return
@@ -260,13 +254,47 @@ func AuthClientMiddleware(sec *security.Utils, authSvc *auth.Service) func(http.
 				writeError(w, domain.ErrUserNotActive)
 				return
 			}
-			ctx := context.WithValue(r.Context(), ctxKeyClient, &domain.AuthenticatedClient{
-				ID:             cl.ID,
-				Phone:          cl.Phone,
-				FullName:       cl.FullName,
-				IsActive:       cl.IsActive,
-				TelegramChatID: cl.TelegramChatID,
-			})
+			ctx := context.WithValue(r.Context(), ctxKeyClient, cl)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+func AuthAnyUserMiddleware(sec *security.Utils, authSvc *auth.Service) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tok := extractBearer(r)
+			if tok == "" {
+				writeError(w, domain.ErrUnauthorized)
+				return
+			}
+			claims, err := sec.VerifyToken(tok, "access")
+			if err != nil {
+				writeError(w, domain.ErrUnauthorized)
+				return
+			}
+			sub, _ := claims["sub"].(string)
+			userID, err := uuid.Parse(sub)
+			if err != nil {
+				writeError(w, domain.ErrUnauthorized)
+				return
+			}
+			if ut, _ := claims["user_type"].(string); ut == "client" {
+				cl, err := authSvc.GetAuthenticatedClient(r.Context(), userID)
+				if err != nil || !cl.IsActive {
+					writeError(w, domain.ErrUnauthorized)
+					return
+				}
+				ctx := context.WithValue(r.Context(), ctxKeyClient, cl)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+			emp, err := authSvc.GetAuthenticatedEmployee(r.Context(), userID)
+			if err != nil || !emp.IsActive {
+				writeError(w, domain.ErrUnauthorized)
+				return
+			}
+			ctx := context.WithValue(r.Context(), ctxKeyEmployee, emp)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

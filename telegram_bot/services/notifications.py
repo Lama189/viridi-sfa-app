@@ -2,8 +2,8 @@ from uuid import UUID
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
-
 from app.core.observability.logging import logger
+
 from telegram_bot.events.order_events import (
     OrderAssembledEvent,
     OrderAssemblyStartedEvent,

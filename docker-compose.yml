@@ -83,7 +83,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: backend/Dockerfile
     container_name: viridi_api
     command: ["/usr/local/bin/api"]
     expose:
@@ -149,7 +149,7 @@ services:
   outbox-worker:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: backend/Dockerfile
     container_name: viridi_outbox_worker
     command: ["/usr/local/bin/worker", "-mode=outbox"]
     environment:
@@ -169,7 +169,7 @@ services:
   order-events-worker:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: backend/Dockerfile
     container_name: viridi_order_events_worker
     command: ["/usr/local/bin/worker", "-mode=order-events"]
     environment:
@@ -191,7 +191,7 @@ services:
   route-scheduler-worker:
     build:
       context: .
-      dockerfile: Dockerfile.api
+      dockerfile: backend/Dockerfile
     container_name: viridi_route_scheduler_worker
     command: ["/usr/local/bin/worker", "-mode=route-scheduler"]
     environment:

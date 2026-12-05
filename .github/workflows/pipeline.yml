@@ -5,45 +5,124 @@ on:
     branches:
       - main
       - master
+      - "feat/**"
       - "feature/**"
     tags: ["v*.*.*"]
   pull_request:
     branches: [main, master]
 
-jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - name: Run Ruff Linter
-        run: uv run ruff check .
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
-  security-and-tests:
+jobs:
+  proto-lint:
+    name: Protobuf Contracts Lint & Breaking Checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Buf CLI
+        uses: bufbuild/buf-setup-action@v1.50.0
+
+      - name: Lint Protobuf
+        uses: bufbuild/buf-lint-action@v1
+
+      - name: Check Breaking Changes
+        if: github.event_name == 'pull_request'
+        uses: bufbuild/buf-breaking-action@v1
+        with:
+          against: "https://github.com/${{ github.repository }}.git#branch=main"
+
+  go-ci:
+    name: Go Lint, Security & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: true
+          cache-dependency-path: |
+            backend/go.sum
+            gen/go/go.sum
+
+      - name: Verify Code Formatting (gofmt)
+        run: |
+          UNFORMATTED=$(gofmt -l backend || true)
+          if [ -n "$UNFORMATTED" ]; then
+            echo "The following Go files are not formatted:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+      - name: Go Vet
+        run: |
+          for mod in backend gen/go; do
+            echo "==> Running go vet for $mod"
+            (cd "$mod" && go vet ./...)
+          done
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Go Security Vulnerability Audit (govulncheck)
+        working-directory: ./backend
+        run: govulncheck ./...
+
+      - name: Run Go Unit Tests
+        working-directory: ./backend
+        run: go test -v -race -cover ./...
+
+  python-ci:
+    name: Python Bot & Clustering Worker Lint & Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
       - name: Install dependencies
-        run: uv sync --extra test
+        run: uv sync --frozen
 
-      - name: Audit dependencies for security CVEs
+      - name: Audit Python dependencies for security CVEs
         run: uv run pip-audit
 
-      - name: Run tests
-        run: uv run pytest tests/ -v
+      - name: Run Ruff Linter
+        run: uv run ruff check services/clustering_worker telegram_bot
 
-  build-image:
-    name: Build and Push Docker Image
+  build-images:
+    name: Build & Push Docker Images
     runs-on: ubuntu-latest
-    needs: [lint, security-and-tests]
+    needs: [proto-lint, go-ci, python-ci]
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - name: backend
+            image: /backend
+            context: .
+            dockerfile: backend/Dockerfile
+          - name: clustering-worker
+            image: /clustering-worker
+            context: .
+            dockerfile: services/clustering_worker/Dockerfile
+          - name: telegram-bot
+            image: ""
+            context: .
+            dockerfile: Dockerfile
 
     steps:
       - name: Checkout code
@@ -57,17 +136,18 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ steps.repo.outputs.name }}
+          images: ghcr.io/${{ steps.repo.outputs.name }}${{ matrix.service.image }}
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
             type=sha,format=short
             type=ref,event=branch
             type=semver,pattern={{version}}
 
-      - name: Set up Docker buildx
+      - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GHCR
+      - name: Log in to GitHub Container Registry (GHCR)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -77,17 +157,18 @@ jobs:
       - name: Build and Push Docker Image
         uses: docker/build-push-action@v6
         with:
-          context: .
-          push: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) }}
+          context: ${{ matrix.service.context }}
+          file: ${{ matrix.service.dockerfile }}
+          push: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
 
   deploy:
     name: Deploy to Production
     runs-on: ubuntu-latest
-    needs: [build-image]
+    needs: [build-images]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
 
     steps:
@@ -125,9 +206,7 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           script: |
             cd /var/www/viridi-sfa-app
-            docker compose pull migrations web telegram-bot outbox-worker route-scheduler-worker
-            docker compose run --rm migrations
-            docker compose up -d --force-recreate --no-deps web telegram-bot outbox-worker route-scheduler-worker
+            docker compose pull web telegram-bot outbox-worker order-events-worker route-scheduler-worker clustering-worker
+            docker compose up -d --force-recreate --no-deps web telegram-bot outbox-worker order-events-worker route-scheduler-worker clustering-worker
             docker compose restart nginx
             docker image prune -f
-

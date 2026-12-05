@@ -13,6 +13,7 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/config"
 	deliveryhttp "github.com/Lama189/viridi-sfa-app/backend/internal/delivery/http"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/clustering"
+	infraPayments "github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/payments"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/redis"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/security"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/storage"
@@ -22,6 +23,7 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/auth"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/catalog"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/orders"
+	"github.com/Lama189/viridi-sfa-app/backend/internal/service/payments"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/retail"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/visits"
 )
@@ -81,6 +83,8 @@ func main() {
 	catalogSvc := catalog.NewService(uowManager, minioStore, log.With("component", "catalog_service"))
 	retailSvc := retail.NewService(uowManager, sec, log.With("component", "retail_service"))
 	ordersSvc := orders.NewService(uowManager, catalogSvc, log.With("component", "orders_service"))
+	clickFiscal := infraPayments.NewClickFiscalClient(cfg.Click, cfg.Fiscal, uowManager, log.With("component", "click_fiscal"))
+	paymentsSvc := payments.NewService(uowManager, cfg.Payme, cfg.Click, cfg.Fiscal, clickFiscal, log.With("component", "payments_service"))
 	visitsSvc := visits.NewService(uowManager, clusteringClient, retailSvc, cfg.Business.MinDeliveryDaysOffset, log.With("component", "visits_service"))
 	analyticsSvc := analytics.NewService(uowManager, log.With("component", "analytics_service"))
 
@@ -93,6 +97,7 @@ func main() {
 		CatalogSvc:   catalogSvc,
 		RetailSvc:    retailSvc,
 		OrdersSvc:    ordersSvc,
+		PaymentsSvc:  paymentsSvc,
 		VisitsSvc:    visitsSvc,
 		AnalyticsSvc: analyticsSvc,
 	})

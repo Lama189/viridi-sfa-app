@@ -12,6 +12,7 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/auth"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/catalog"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/orders"
+	"github.com/Lama189/viridi-sfa-app/backend/internal/service/payments"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/retail"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/visits"
 	"github.com/go-chi/chi/v5"
@@ -28,6 +29,7 @@ type RouterDeps struct {
 	CatalogSvc   *catalog.Service
 	RetailSvc    *retail.Service
 	OrdersSvc    *orders.Service
+	PaymentsSvc  *payments.Service
 	VisitsSvc    *visits.Service
 	AnalyticsSvc *analytics.Service
 }
@@ -61,6 +63,7 @@ func NewRouter(d RouterDeps) http.Handler {
 	catH := NewCatalogHandlers(d.CatalogSvc)
 	retH := NewRetailHandlers(d.RetailSvc)
 	ordH := NewOrderHandlers(d.OrdersSvc)
+	payH := NewPaymentHandlers(d.PaymentsSvc)
 	visH := NewVisitHandlers(d.VisitsSvc, d.AnalyticsSvc)
 
 	empAuth := AuthEmployeeMiddleware(d.Security, d.AuthSvc)
@@ -243,6 +246,15 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Use(empAuth)
 		r.Get("/employee", visH.EmployeeDashboard)
 		r.Get("/daily-report", visH.DailyReport)
+	})
+
+	// Payments (Payme Merchant API, Click Shop API, Checkout)
+	r.Route("/api/v1/payments", func(r chi.Router) {
+		r.Post("/payme", payH.PaymeRPC)
+		r.Post("/click/prepare", payH.ClickPrepare)
+		r.Post("/click/complete", payH.ClickComplete)
+		r.With(cliAuth).Post("/checkout", payH.Checkout)
+		r.With(empAuth).Post("/employee/checkout", payH.Checkout)
 	})
 
 	return r

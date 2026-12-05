@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package territories.v1;
+
+option go_package = "github.com/Lama189/viridi-sfa-app/gen/go/territories/v1;territoriesv1";
+
+service TerritoryClusteringService {
+  rpc BuildClusters(BuildClustersRequest) returns (BuildClustersResponse);
+}
+
+message RetailPointInput {
+  string id = 1;
+  optional double latitude = 2;
+  optional double longitude = 3;
+}
+
+message BuildClustersRequest {
+  repeated RetailPointInput points = 1;
+  int32 agents_count = 2;
+}
+
+message TerritoryClusterOutput {
+  string id = 1;
+  double centroid_lat = 2;
+  double centroid_lon = 3;
+  repeated string retail_point_ids = 4;
+}
+
+message BuildClustersResponse {
+  repeated TerritoryClusterOutput clusters = 1;
+}

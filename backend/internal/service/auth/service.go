@@ -13,22 +13,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type TokenPair struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	TokenType    string `json:"token_type"`
-}
-
-type EmployeeWithTokens struct {
-	Employee *domain.Employee
-	Tokens   TokenPair
-}
-
-type ClientWithTokens struct {
-	Client *domain.Client
-	Tokens TokenPair
-}
-
 type Service struct {
 	uowManager uow.Manager
 	sec        *security.Utils
@@ -46,21 +30,6 @@ func NewService(uowManager uow.Manager, sec *security.Utils, botToken string, lo
 }
 
 // --- Employees ---
-
-type CreateEmployeeDTO struct {
-	Phone    string
-	Password string
-	FullName string
-	Role     domain.EmployeeRole
-}
-
-type UpdateEmployeeDTO struct {
-	Phone    *string
-	Password *string
-	FullName *string
-	Role     *domain.EmployeeRole
-	IsActive *bool
-}
 
 func (s *Service) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO) (*domain.Employee, error) {
 	start := time.Now()
@@ -286,21 +255,6 @@ func (s *Service) RemoveDevice(ctx context.Context, fcmToken string) error {
 }
 
 // --- Clients ---
-
-type CreateClientDTO struct {
-	Phone          string
-	FullName       string
-	Password       *string
-	TelegramChatID *int64
-}
-
-type UpdateClientDTO struct {
-	Phone          *string
-	FullName       *string
-	Password       *string
-	TelegramChatID *int64
-	IsActive       *bool
-}
 
 func (s *Service) CreateClient(ctx context.Context, dto CreateClientDTO) (*domain.Client, error) {
 	var res *domain.Client

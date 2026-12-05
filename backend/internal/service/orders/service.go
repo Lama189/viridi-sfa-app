@@ -30,19 +30,6 @@ func NewService(uowManager uow.Manager, stocks *catalog.Service, logger *slog.Lo
 	}
 }
 
-type OrderItemInput struct {
-	ProductID uuid.UUID `json:"product_id"`
-	Quantity  int       `json:"quantity"`
-}
-
-type CreateOrderDTO struct {
-	WarehouseID   uuid.UUID        `json:"warehouse_id"`
-	CreatedByID   uuid.UUID        `json:"created_by_id"`
-	RetailPointID uuid.UUID        `json:"retail_point_id"`
-	SourceVisitID *uuid.UUID       `json:"source_visit_id"`
-	Items         []OrderItemInput `json:"items"`
-}
-
 func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType domain.TransactionActorType) (*domain.Order, error) {
 	start := time.Now()
 	var res *domain.Order
@@ -309,31 +296,6 @@ func (s *Service) TransitionOrderStatus(
 }
 
 // --- B2C Integration ---
-
-type B2CSKUItem struct {
-	SKU      string `json:"sku"`
-	Quantity int    `json:"quantity"`
-}
-
-type B2CProductStock struct {
-	SKU               string          `json:"sku"`
-	ProductID         uuid.UUID       `json:"product_id"`
-	Name              string          `json:"name"`
-	Price             decimal.Decimal `json:"price"`
-	AvailableQuantity int             `json:"available_quantity"`
-}
-
-type B2CStockCheckResult struct {
-	WarehouseID uuid.UUID         `json:"warehouse_id"`
-	Items       []B2CProductStock `json:"items"`
-}
-
-type B2CStockOpResult struct {
-	Status      string    `json:"status"`
-	Message     string    `json:"message"`
-	ReferenceID uuid.UUID `json:"reference_id"`
-	WarehouseID uuid.UUID `json:"warehouse_id"`
-}
 
 func (s *Service) B2CCheckStocks(ctx context.Context, warehouseID uuid.UUID, skus []string) (*B2CStockCheckResult, error) {
 	var res *B2CStockCheckResult

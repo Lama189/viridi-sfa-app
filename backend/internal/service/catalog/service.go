@@ -16,7 +16,6 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/uow"
 	"github.com/disintegration/imaging"
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 )
 
 type Service struct {
@@ -214,29 +213,6 @@ func (s *Service) UpdateWarehouse(ctx context.Context, id uuid.UUID, name, addre
 
 // --- Products ---
 
-type CreateProductDTO struct {
-	CategoryID uuid.UUID
-	Name       string
-	SKU        *string
-	PhotoID    *uuid.UUID
-	Price      decimal.Decimal
-	Volume     decimal.Decimal
-	Weight     decimal.Decimal
-	ItemsInBox int
-}
-
-type UpdateProductDTO struct {
-	CategoryID *uuid.UUID
-	Name       *string
-	SKU        *string
-	PhotoID    *uuid.UUID
-	Price      *decimal.Decimal
-	Volume     *decimal.Decimal
-	Weight     *decimal.Decimal
-	ItemsInBox *int
-	IsActive   *bool
-}
-
 func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*domain.Product, error) {
 	start := time.Now()
 	var res *domain.Product
@@ -385,30 +361,6 @@ func (s *Service) DeleteProduct(ctx context.Context, id uuid.UUID) error {
 }
 
 // --- Stocks ---
-
-type StockOperationDTO struct {
-	WarehouseID   uuid.UUID
-	ProductID     uuid.UUID
-	Quantity      int
-	ActorType     domain.TransactionActorType
-	ReferenceType domain.StockReferenceType
-	ReferenceID   *uuid.UUID
-	CreatedByID   *uuid.UUID
-}
-
-type StockBatchItemDTO struct {
-	ProductID uuid.UUID
-	Quantity  int
-}
-
-type StockBatchOperationDTO struct {
-	WarehouseID   uuid.UUID
-	Items         []StockBatchItemDTO
-	ActorType     domain.TransactionActorType
-	ReferenceType domain.StockReferenceType
-	ReferenceID   uuid.UUID
-	CreatedByID   *uuid.UUID
-}
 
 func (s *Service) CreateStock(ctx context.Context, warehouseID, productID uuid.UUID) (*domain.Stock, error) {
 	var res *domain.Stock

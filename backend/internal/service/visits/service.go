@@ -14,10 +14,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-type ClusteringClient interface {
-	BuildClusters(ctx context.Context, points []*domain.RetailPoint, agentsCount int) ([]*domain.TerritoryCluster, error)
-}
-
 type Service struct {
 	uowManager          uow.Manager
 	clustering          ClusteringClient

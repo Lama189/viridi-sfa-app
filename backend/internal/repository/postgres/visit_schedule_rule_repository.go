@@ -65,6 +65,14 @@ func (r *VisitScheduleRuleRepository) ListByRetailPoint(ctx context.Context, ret
 	return r.scanMany(r.db.Query(ctx, q, retailPointID))
 }
 
+func (r *VisitScheduleRuleRepository) ListByRetailPoints(ctx context.Context, retailPointIDs []uuid.UUID) ([]*domain.VisitScheduleRule, error) {
+	if len(retailPointIDs) == 0 {
+		return nil, nil
+	}
+	const q = `SELECT id, retail_point_id, weekday, is_active FROM visit_schedule_rules WHERE retail_point_id = ANY($1) ORDER BY weekday ASC`
+	return r.scanMany(r.db.Query(ctx, q, retailPointIDs))
+}
+
 func (r *VisitScheduleRuleRepository) GetActiveRulesByWeekday(ctx context.Context, weekday domain.Weekday) ([]*domain.VisitScheduleRule, error) {
 	const q = `SELECT id, retail_point_id, weekday, is_active FROM visit_schedule_rules WHERE weekday = $1 AND is_active = TRUE`
 	return r.scanMany(r.db.Query(ctx, q, int(weekday)))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/uow"
@@ -148,6 +149,20 @@ func (r *RetailPointRepository) ListByEmployeeAndWeekday(ctx context.Context, em
 	}
 	q += ` ORDER BY rp.name ASC`
 	return r.scanMany(r.db.Query(ctx, q, employeeID, int(weekday)))
+}
+
+func (r *RetailPointRepository) ListByEmployeeAndPlanDate(ctx context.Context, employeeID uuid.UUID, planDate time.Time, onlyActive bool) ([]*domain.RetailPoint, error) {
+	q := `
+		SELECT ` + retailPointCols + `
+		FROM visit_plans vp
+		JOIN visit_plan_items vpi ON vpi.visit_plan_id = vp.id
+		JOIN retail_points rp ON rp.id = vpi.retail_point_id
+		WHERE vp.employee_id = $1 AND vp.plan_date = $2::date`
+	if onlyActive {
+		q += ` AND rp.is_active = TRUE`
+	}
+	q += ` ORDER BY vpi."order" ASC`
+	return r.scanMany(r.db.Query(ctx, q, employeeID, planDate))
 }
 
 func (r *RetailPointRepository) ListPaginated(ctx context.Context, employeeID uuid.UUID, limit, offset int) ([]*domain.RetailPoint, error) {

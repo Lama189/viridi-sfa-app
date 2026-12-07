@@ -1,8 +1,10 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/retail"
@@ -253,15 +255,42 @@ func (h *RetailHandlers) RemoveMember(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusNoContent, nil)
 }
 
+func resolveWeekWeekdayDate(now time.Time, week string, weekday int) (time.Time, error) {
+	if weekday < 0 || weekday > 6 {
+		return time.Time{}, fmt.Errorf("%w: invalid weekday", domain.ErrValidation)
+	}
+	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
+	todayWD := (int(today.Weekday()) + 6) % 7
+	currentMonday := today.AddDate(0, 0, -todayWD)
+
+	var weekOffset int
+	switch week {
+	case "", "current":
+		weekOffset = 0
+	case "prev":
+		weekOffset = -7
+	case "next":
+		weekOffset = 7
+	default:
+		return time.Time{}, fmt.Errorf("%w: week must be prev, current, or next", domain.ErrValidation)
+	}
+	return currentMonday.AddDate(0, 0, weekOffset+weekday), nil
+}
+
 func (h *RetailHandlers) ListRetailPointsByWeekday(w http.ResponseWriter, r *http.Request) {
 	emp := getEmployee(r.Context())
 	raw := chi.URLParam(r, "weekday")
 	wd, err := strconv.Atoi(raw)
-	if err != nil || wd < 0 || wd > 6 {
+	if err != nil {
 		writeError(w, domain.ErrValidation)
 		return
 	}
-	list, err := h.svc.ListRetailPointsByEmployeeAndWeekday(r.Context(), emp.ID, domain.Weekday(wd), true)
+	planDate, err := resolveWeekWeekdayDate(time.Now().UTC(), r.URL.Query().Get("week"), wd)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := h.svc.ListRetailPointsByEmployeeAndPlanDate(r.Context(), emp.ID, planDate, true)
 	if err != nil {
 		writeError(w, err)
 		return

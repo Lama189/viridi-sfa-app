@@ -1,8 +1,8 @@
 from uuid import UUID
 
+import structlog
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
-from app.core.observability.logging import logger
 
 from telegram_bot.events.order_events import (
     OrderAssembledEvent,
@@ -15,6 +15,8 @@ from telegram_bot.events.order_events import (
 )
 from telegram_bot.services.clients import ClientsService
 from telegram_bot.services.retail_point_members import RetailPointMembersService
+
+logger = structlog.get_logger(__name__)
 
 
 def format_order_short_id(order_id: UUID | str) -> str:

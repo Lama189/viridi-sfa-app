@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/config"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
@@ -74,6 +75,9 @@ type httpRPRepo struct {
 func (r *httpRPRepo) ListAll(_ context.Context, _ bool) ([]*domain.RetailPoint, error) {
 	return r.items, nil
 }
+func (r *httpRPRepo) ListByEmployeeAndPlanDate(_ context.Context, _ uuid.UUID, _ time.Time, _ bool) ([]*domain.RetailPoint, error) {
+	return r.items, nil
+}
 
 type httpCatRepo struct {
 	uow.CategoryRepository
@@ -90,6 +94,14 @@ func (r *httpPayRepo) GetPaymeKey(_ context.Context) (*domain.PaymeKey, error) {
 	return nil, nil
 }
 
+type httpRuleRepo struct {
+	uow.VisitScheduleRuleRepository
+}
+
+func (r *httpRuleRepo) ListByRetailPoints(_ context.Context, _ []uuid.UUID) ([]*domain.VisitScheduleRule, error) {
+	return nil, nil
+}
+
 type httpRouterUOW struct {
 	uow.UnitOfWork
 	emps    *httpEmpRepo
@@ -98,6 +110,7 @@ type httpRouterUOW struct {
 	rps     *httpRPRepo
 	cats    *httpCatRepo
 	pays    *httpPayRepo
+	rules   *httpRuleRepo
 }
 
 func (u *httpRouterUOW) Employees() uow.EmployeeRepository { return u.emps }
@@ -108,6 +121,9 @@ func (u *httpRouterUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 func (u *httpRouterUOW) RetailPoints() uow.RetailPointRepository { return u.rps }
 func (u *httpRouterUOW) Categories() uow.CategoryRepository      { return u.cats }
 func (u *httpRouterUOW) Payments() uow.PaymentRepository         { return u.pays }
+func (u *httpRouterUOW) VisitScheduleRules() uow.VisitScheduleRuleRepository {
+	return u.rules
+}
 
 type httpRouterMgr struct{ u *httpRouterUOW }
 
@@ -134,6 +150,7 @@ func newTestRouter() (http.Handler, *httpRouterUOW, *security.Utils) {
 		rps:     &httpRPRepo{items: []*domain.RetailPoint{rp}},
 		cats:    &httpCatRepo{items: []*domain.Category{domain.NewCategory("Beverages")}},
 		pays:    &httpPayRepo{},
+		rules:   &httpRuleRepo{},
 	}
 	mgr := &httpRouterMgr{u: u}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -236,5 +253,60 @@ func TestRouterHealthAndAuthAndB2C(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &me)
 	if me["phone"] != "+998901234567" {
 		t.Fatalf("unexpected /me response: %+v", me)
+	}
+
+	// Retail points by-weekday with week=prev|current|next|default and invalid week
+	for _, q := range []string{"", "?week=current", "?week=prev", "?week=next"} {
+		req = httptest.NewRequest(http.MethodGet, "/api/v1/retail_points/by-weekday/0"+q, nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on by-weekday%s, got %d body=%s", q, rec.Code, rec.Body.String())
+		}
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/retail_points/by-weekday/0?week=invalid", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid week, got %d", rec.Code)
+	}
+}
+
+func TestResolveWeekWeekdayDate(t *testing.T) {
+	// Wednesday 2026-12-09
+	wed := time.Date(2026, 12, 9, 15, 30, 0, 0, time.UTC)
+
+	tests := []struct {
+		week    string
+		weekday int
+		want    string
+		wantErr bool
+	}{
+		{"", 0, "2026-12-07", false},
+		{"current", 0, "2026-12-07", false},
+		{"current", 6, "2026-12-13", false},
+		{"prev", 0, "2026-11-30", false},
+		{"next", 0, "2026-12-14", false},
+		{"next", 2, "2026-12-16", false},
+		{"other", 0, "", true},
+		{"current", 7, "", true},
+	}
+
+	for _, tc := range tests {
+		got, err := resolveWeekWeekdayDate(wed, tc.week, tc.weekday)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("expected error for week=%q weekday=%d, got nil", tc.week, tc.weekday)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("unexpected error for week=%q weekday=%d: %v", tc.week, tc.weekday, err)
+		}
+		if got.Format("2006-01-02") != tc.want {
+			t.Fatalf("week=%q weekday=%d: got %s, want %s", tc.week, tc.weekday, got.Format("2006-01-02"), tc.want)
+		}
 	}
 }

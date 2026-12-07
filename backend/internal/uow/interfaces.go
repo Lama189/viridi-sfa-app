@@ -169,6 +169,7 @@ type RetailPointRepository interface {
 	ListAll(ctx context.Context, onlyActive bool) ([]*domain.RetailPoint, error)
 	ListByEmployee(ctx context.Context, employeeID uuid.UUID, onlyActive bool) ([]*domain.RetailPoint, error)
 	ListByEmployeeAndWeekday(ctx context.Context, employeeID uuid.UUID, weekday domain.Weekday, onlyActive bool) ([]*domain.RetailPoint, error)
+	ListByEmployeeAndPlanDate(ctx context.Context, employeeID uuid.UUID, planDate time.Time, onlyActive bool) ([]*domain.RetailPoint, error)
 	ListPaginated(ctx context.Context, employeeID uuid.UUID, limit, offset int) ([]*domain.RetailPoint, error)
 	ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*RetailPointDebtor, error)
 	ListByIDs(ctx context.Context, ids []uuid.UUID) ([]*domain.RetailPoint, error)
@@ -291,6 +292,7 @@ type VisitScheduleRuleRepository interface {
 	Update(ctx context.Context, rule *domain.VisitScheduleRule) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	ListByRetailPoint(ctx context.Context, retailPointID uuid.UUID) ([]*domain.VisitScheduleRule, error)
+	ListByRetailPoints(ctx context.Context, retailPointIDs []uuid.UUID) ([]*domain.VisitScheduleRule, error)
 	GetActiveRulesByWeekday(ctx context.Context, weekday domain.Weekday) ([]*domain.VisitScheduleRule, error)
 	GetActiveRulesForDay(ctx context.Context, day time.Time) ([]*domain.VisitScheduleRule, error)
 	ReplaceForRetailPoint(ctx context.Context, retailPointID uuid.UUID, rules []*domain.VisitScheduleRule) error

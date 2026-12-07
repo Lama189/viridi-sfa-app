@@ -62,7 +62,14 @@ func (r *memRPRepo) ListAll(_ context.Context, _ bool) ([]*domain.RetailPoint, e
 	}
 	return out, nil
 }
+func (r *memRPRepo) Update(_ context.Context, rp *domain.RetailPoint) error {
+	r.items[rp.ID] = rp
+	return nil
+}
 func (r *memRPRepo) ListByEmployeeAndWeekday(_ context.Context, _ uuid.UUID, _ domain.Weekday, _ bool) ([]*domain.RetailPoint, error) {
+	return r.ListAll(context.Background(), true)
+}
+func (r *memRPRepo) ListByEmployeeAndPlanDate(_ context.Context, _ uuid.UUID, _ time.Time, _ bool) ([]*domain.RetailPoint, error) {
 	return r.ListAll(context.Background(), true)
 }
 
@@ -173,9 +180,36 @@ func (r *memClientStub) GetByID(_ context.Context, id uuid.UUID) (*domain.Client
 
 type memRuleStub struct {
 	uow.VisitScheduleRuleRepository
+	byRP map[uuid.UUID][]*domain.VisitScheduleRule
 }
 
-func (r *memRuleStub) Add(_ context.Context, _ *domain.VisitScheduleRule) error { return nil }
+func (r *memRuleStub) Add(_ context.Context, rule *domain.VisitScheduleRule) error {
+	if r.byRP == nil {
+		r.byRP = map[uuid.UUID][]*domain.VisitScheduleRule{}
+	}
+	r.byRP[rule.RetailPointID] = append(r.byRP[rule.RetailPointID], rule)
+	return nil
+}
+
+func (r *memRuleStub) ReplaceForRetailPoint(_ context.Context, rpID uuid.UUID, rules []*domain.VisitScheduleRule) error {
+	if r.byRP == nil {
+		r.byRP = map[uuid.UUID][]*domain.VisitScheduleRule{}
+	}
+	r.byRP[rpID] = append([]*domain.VisitScheduleRule(nil), rules...)
+	return nil
+}
+
+func (r *memRuleStub) ListByRetailPoint(_ context.Context, rpID uuid.UUID) ([]*domain.VisitScheduleRule, error) {
+	return r.byRP[rpID], nil
+}
+
+func (r *memRuleStub) ListByRetailPoints(_ context.Context, rpIDs []uuid.UUID) ([]*domain.VisitScheduleRule, error) {
+	var out []*domain.VisitScheduleRule
+	for _, id := range rpIDs {
+		out = append(out, r.byRP[id]...)
+	}
+	return out, nil
+}
 
 type fakeRetUOW struct {
 	uow.UnitOfWork
@@ -255,4 +289,77 @@ func TestRetailServiceLifecycle(t *testing.T) {
 		t.Fatalf("expected 0 members after leave, got %d", len(members))
 	}
 	_ = time.Now()
+}
+
+func TestRetailPointVisitsPersistence(t *testing.T) {
+	emp := domain.NewEmployee("+998901234567", "h", "Agent", domain.EmployeeRoleAgent)
+	u := &fakeRetUOW{
+		rps:     &memRPRepo{items: map[uuid.UUID]*domain.RetailPoint{}},
+		assigns: &memAssignRepo{byRP: map[uuid.UUID]*domain.RetailPointAssignment{}},
+		invites: &memInvRepo{byHash: map[string]*domain.ClientInviteCode{}, byRP: map[uuid.UUID]*domain.ClientInviteCode{}},
+		members: &memMemRepo{byID: map[uuid.UUID]*domain.RetailPointMember{}},
+		emps:    &memEmpStub{items: map[uuid.UUID]*domain.Employee{emp.ID: emp}},
+		clients: &memClientStub{items: map[uuid.UUID]*domain.Client{}},
+		rules:   &memRuleStub{byRP: map[uuid.UUID][]*domain.VisitScheduleRule{}},
+	}
+	sec := security.NewUtils(config.AuthConfig{InviteCodeSecretKey: "invite-secret-key-32-chars-min!!"})
+	svc := NewService(&fakeRetMgr{u: u}, sec, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.Background()
+
+	wantVisits := VisitsDatesDTO{Mon: true, Wed: true, Fri: true}
+	created, err := svc.CreateRetailPoint(ctx, emp.ID, CreateRetailPointDTO{
+		Name: "Shop Visits", Address: "Street 10", ClientType: domain.ClientTypeC, Visits: wantVisits,
+	})
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	if created.RetailPoint.Visits != wantVisits {
+		t.Fatalf("create returned visits %+v, want %+v", created.RetailPoint.Visits, wantVisits)
+	}
+
+	got, err := svc.GetRetailPoint(ctx, created.RetailPoint.ID)
+	if err != nil {
+		t.Fatalf("get failed: %v", err)
+	}
+	if got.Visits != wantVisits {
+		t.Fatalf("get returned visits %+v, want %+v", got.Visits, wantVisits)
+	}
+
+	// Update without visits should preserve existing visits in response
+	newName := "Shop Visits Updated"
+	updated, err := svc.UpdateRetailPoint(ctx, created.RetailPoint.ID, UpdateRetailPointDTO{Name: &newName})
+	if err != nil {
+		t.Fatalf("update without visits failed: %v", err)
+	}
+	if updated.Visits != wantVisits {
+		t.Fatalf("update without visits returned %+v, want %+v", updated.Visits, wantVisits)
+	}
+
+	// Update with new visits should replace and return them
+	newVisits := VisitsDatesDTO{Tue: true, Thu: true}
+	updated2, err := svc.UpdateRetailPoint(ctx, created.RetailPoint.ID, UpdateRetailPointDTO{Visits: &newVisits})
+	if err != nil {
+		t.Fatalf("update with visits failed: %v", err)
+	}
+	if updated2.Visits != newVisits {
+		t.Fatalf("update with visits returned %+v, want %+v", updated2.Visits, newVisits)
+	}
+
+	// Bulk create should save and return visits for each item
+	bulkVisits1 := VisitsDatesDTO{Sat: true}
+	bulkVisits2 := VisitsDatesDTO{Sun: true}
+	bulk, err := svc.BulkCreateRetailPoints(ctx, emp.ID, []CreateRetailPointDTO{
+		{Name: "Bulk 1", Address: "Addr 1", ClientType: domain.ClientTypeB, Visits: bulkVisits1},
+		{Name: "Bulk 2", Address: "Addr 2", ClientType: domain.ClientTypeC, Visits: bulkVisits2},
+	})
+	if err != nil {
+		t.Fatalf("bulk create failed: %v", err)
+	}
+	if len(bulk) != 2 || bulk[0].Visits != bulkVisits1 || bulk[1].Visits != bulkVisits2 {
+		t.Fatalf("bulk visits mismatch: got %+v, %+v", bulk[0].Visits, bulk[1].Visits)
+	}
+	listAll, err := svc.ListRetailPoints(ctx, true)
+	if err != nil || len(listAll) != 3 {
+		t.Fatalf("list all failed: len=%d err=%v", len(listAll), err)
+	}
 }

@@ -65,15 +65,8 @@ func (s *Service) CreateRetailPoint(ctx context.Context, createdByEmployeeID uui
 			return err
 		}
 
-		days := dto.Visits.ToWeekdays()
-		if len(days) > 0 {
-			rules := make([]*domain.VisitScheduleRule, 0, len(days))
-			for _, d := range days {
-				rules = append(rules, domain.NewVisitScheduleRule(rp.ID, d))
-			}
-			if err := u.VisitScheduleRules().ReplaceForRetailPoint(ctx, rp.ID, rules); err != nil {
-				return err
-			}
+		if err := saveVisitScheduleRules(ctx, u, rp.ID, dto.Visits, false); err != nil {
+			return err
 		}
 
 		rawCode, encCode, codeHash, err := s.sec.GenerateInviteCode()
@@ -85,7 +78,10 @@ func (s *Service) CreateRetailPoint(ctx context.Context, createdByEmployeeID uui
 			return err
 		}
 
-		res = &RetailPointWithCode{RetailPoint: toOutputRetailPointDTO(rp), InviteCode: rawCode}
+		res = &RetailPointWithCode{
+			RetailPoint: toOutputRetailPointDTOWithVisits(rp, dto.Visits),
+			InviteCode:  rawCode,
+		}
 		return nil
 	})
 	metrics.ObserveOperation("retail_point", "create", start, err)
@@ -96,7 +92,7 @@ func (s *Service) BulkCreateRetailPoints(ctx context.Context, createdByEmployeeI
 	if len(items) == 0 {
 		return nil, domain.ErrBulkCreateRetailPointsRequestEmpty
 	}
-	var created []*domain.RetailPoint
+	var out []*RetailPointOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		seen := make(map[domain.RetailPointIdentity]struct{}, len(items))
 		identities := make([]domain.RetailPointIdentity, 0, len(items))
@@ -147,27 +143,31 @@ func (s *Service) BulkCreateRetailPoints(ctx context.Context, createdByEmployeeI
 
 		codes := make([]*domain.ClientInviteCode, 0, len(rps))
 		now := time.Now().UTC()
-		for _, rp := range rps {
+		out = make([]*RetailPointOutputDTO, 0, len(rps))
+		for i, rp := range rps {
+			if err := saveVisitScheduleRules(ctx, u, rp.ID, items[i].Visits, false); err != nil {
+				return err
+			}
 			_, enc, hash, err := s.sec.GenerateInviteCode()
 			if err != nil {
 				return err
 			}
 			codes = append(codes, domain.NewClientInviteCode(rp.ID, enc, hash, createdByEmployeeID, nil, now))
+			out = append(out, toOutputRetailPointDTOWithVisits(rp, items[i].Visits))
 		}
 		if err := u.InviteCodes().AddMany(ctx, codes); err != nil {
 			return err
 		}
-		created = rps
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return toOutputRetailPointDTOs(created), nil
+	return out, nil
 }
 
 func (s *Service) GetRetailPoint(ctx context.Context, id uuid.UUID) (*RetailPointOutputDTO, error) {
-	var res *domain.RetailPoint
+	var res *RetailPointOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		rp, err := u.RetailPoints().GetByID(ctx, id)
 		if err != nil {
@@ -176,14 +176,18 @@ func (s *Service) GetRetailPoint(ctx context.Context, id uuid.UUID) (*RetailPoin
 		if rp == nil {
 			return domain.ErrRetailPointNotFound
 		}
-		res = rp
+		rules, err := u.VisitScheduleRules().ListByRetailPoint(ctx, id)
+		if err != nil {
+			return err
+		}
+		res = toOutputRetailPointDTOWithVisits(rp, visitsDatesFromRules(rules))
 		return nil
 	})
-	return toOutputRetailPointDTO(res), err
+	return res, err
 }
 
 func (s *Service) GetRetailPointDetails(ctx context.Context, id uuid.UUID) (*RetailPointDetailsOutputDTO, error) {
-	var res *domain.RetailPointDetails
+	var res *RetailPointDetailsOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		d, err := u.RetailPoints().GetDetailsByID(ctx, id)
 		if err != nil {
@@ -192,42 +196,46 @@ func (s *Service) GetRetailPointDetails(ctx context.Context, id uuid.UUID) (*Ret
 		if d == nil {
 			return domain.ErrRetailPointNotFound
 		}
-		res = d
+		rules, err := u.VisitScheduleRules().ListByRetailPoint(ctx, id)
+		if err != nil {
+			return err
+		}
+		res = toOutputRetailPointDetailsDTO(d, visitsDatesFromRules(rules))
 		return nil
 	})
-	return toOutputRetailPointDetailsDTO(res), err
+	return res, err
 }
 
 func (s *Service) ListRetailPoints(ctx context.Context, onlyActive bool) ([]*RetailPointOutputDTO, error) {
-	var res []*domain.RetailPoint
+	var out []*RetailPointOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPoints().ListAll(ctx, onlyActive)
 		if err != nil {
 			return err
 		}
-		res = list
-		return nil
+		out, err = hydrateRetailPointsVisits(ctx, u, list)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return toOutputRetailPointDTOs(res), nil
+	return out, nil
 }
 
 func (s *Service) ListRetailPointsByEmployee(ctx context.Context, employeeID uuid.UUID, onlyActive bool) ([]*RetailPointOutputDTO, error) {
-	var res []*domain.RetailPoint
+	var out []*RetailPointOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPoints().ListByEmployee(ctx, employeeID, onlyActive)
 		if err != nil {
 			return err
 		}
-		res = list
-		return nil
+		out, err = hydrateRetailPointsVisits(ctx, u, list)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return toOutputRetailPointDTOs(res), nil
+	return out, nil
 }
 
 func (s *Service) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*RetailPointDebtorOutputDTO, error) {
@@ -248,7 +256,7 @@ func (s *Service) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit,
 
 func (s *Service) UpdateRetailPoint(ctx context.Context, id uuid.UUID, dto UpdateRetailPointDTO) (*RetailPointOutputDTO, error) {
 	start := time.Now()
-	var res *domain.RetailPoint
+	var res *RetailPointOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		rp, err := u.RetailPoints().GetByID(ctx, id)
 		if err != nil {
@@ -311,21 +319,24 @@ func (s *Service) UpdateRetailPoint(ctx context.Context, id uuid.UUID, dto Updat
 		if err := u.RetailPoints().Update(ctx, rp); err != nil {
 			return err
 		}
+		var visits VisitsDatesDTO
 		if dto.Visits != nil {
-			days := dto.Visits.ToWeekdays()
-			rules := make([]*domain.VisitScheduleRule, 0, len(days))
-			for _, d := range days {
-				rules = append(rules, domain.NewVisitScheduleRule(rp.ID, d))
-			}
-			if err := u.VisitScheduleRules().ReplaceForRetailPoint(ctx, rp.ID, rules); err != nil {
+			if err := saveVisitScheduleRules(ctx, u, rp.ID, *dto.Visits, true); err != nil {
 				return err
 			}
+			visits = *dto.Visits
+		} else {
+			rules, err := u.VisitScheduleRules().ListByRetailPoint(ctx, rp.ID)
+			if err != nil {
+				return err
+			}
+			visits = visitsDatesFromRules(rules)
 		}
-		res = rp
+		res = toOutputRetailPointDTOWithVisits(rp, visits)
 		return nil
 	})
 	metrics.ObserveOperation("retail_point", "update", start, err)
-	return toOutputRetailPointDTO(res), err
+	return res, err
 }
 
 func (s *Service) DeleteRetailPoint(ctx context.Context, id uuid.UUID) error {
@@ -499,16 +510,35 @@ func (s *Service) RemoveMember(ctx context.Context, memberID uuid.UUID) error {
 }
 
 func (s *Service) ListRetailPointsByEmployeeAndWeekday(ctx context.Context, employeeID uuid.UUID, weekday domain.Weekday, onlyActive bool) ([]*RetailPointOutputDTO, error) {
-	var res []*domain.RetailPoint
+	var out []*RetailPointOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.RetailPoints().ListByEmployeeAndWeekday(ctx, employeeID, weekday, onlyActive)
-		res = list
+		if err != nil {
+			return err
+		}
+		out, err = hydrateRetailPointsVisits(ctx, u, list)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return toOutputRetailPointDTOs(res), nil
+	return out, nil
+}
+
+func (s *Service) ListRetailPointsByEmployeeAndPlanDate(ctx context.Context, employeeID uuid.UUID, planDate time.Time, onlyActive bool) ([]*RetailPointOutputDTO, error) {
+	var out []*RetailPointOutputDTO
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		list, err := u.RetailPoints().ListByEmployeeAndPlanDate(ctx, employeeID, planDate, onlyActive)
+		if err != nil {
+			return err
+		}
+		out, err = hydrateRetailPointsVisits(ctx, u, list)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (s *Service) LeaveRetailPointByClient(ctx context.Context, clientID uuid.UUID) error {
@@ -535,4 +565,39 @@ func (s *Service) LeaveRetailPointByClient(ctx context.Context, clientID uuid.UU
 
 func (s *Service) ListActiveRetailPointsForB2C(ctx context.Context) ([]*RetailPointOutputDTO, error) {
 	return s.ListRetailPoints(ctx, true)
+}
+
+func saveVisitScheduleRules(ctx context.Context, u uow.UnitOfWork, retailPointID uuid.UUID, visits VisitsDatesDTO, replaceEmpty bool) error {
+	days := visits.ToWeekdays()
+	if len(days) == 0 && !replaceEmpty {
+		return nil
+	}
+	rules := make([]*domain.VisitScheduleRule, 0, len(days))
+	for _, d := range days {
+		rules = append(rules, domain.NewVisitScheduleRule(retailPointID, d))
+	}
+	return u.VisitScheduleRules().ReplaceForRetailPoint(ctx, retailPointID, rules)
+}
+
+func hydrateRetailPointsVisits(ctx context.Context, u uow.UnitOfWork, list []*domain.RetailPoint) ([]*RetailPointOutputDTO, error) {
+	out := make([]*RetailPointOutputDTO, 0, len(list))
+	if len(list) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, rp := range list {
+		ids = append(ids, rp.ID)
+	}
+	rules, err := u.VisitScheduleRules().ListByRetailPoints(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byRP := make(map[uuid.UUID][]*domain.VisitScheduleRule, len(list))
+	for _, r := range rules {
+		byRP[r.RetailPointID] = append(byRP[r.RetailPointID], r)
+	}
+	for _, rp := range list {
+		out = append(out, toOutputRetailPointDTOWithVisits(rp, visitsDatesFromRules(byRP[rp.ID])))
+	}
+	return out, nil
 }

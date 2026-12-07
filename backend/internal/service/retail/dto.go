@@ -108,6 +108,7 @@ type RetailPointOutputDTO struct {
 	CreatedByEmployeeID *uuid.UUID        `json:"created_by_employee_id,omitempty"`
 	IsActive            bool              `json:"is_active"`
 	TotalDebt           decimal.Decimal   `json:"total_debt"`
+	Visits              VisitsDatesDTO    `json:"visits"`
 	CreatedAt           time.Time         `json:"created_at"`
 	UpdatedAt           time.Time         `json:"updated_at"`
 }
@@ -167,7 +168,37 @@ type RetailPointDebtorOutputDTO struct {
 
 // Mappers
 
+func visitsDatesFromRules(rules []*domain.VisitScheduleRule) VisitsDatesDTO {
+	var v VisitsDatesDTO
+	for _, r := range rules {
+		if !r.IsActive {
+			continue
+		}
+		switch r.Weekday {
+		case domain.WeekdayMonday:
+			v.Mon = true
+		case domain.WeekdayTuesday:
+			v.Tue = true
+		case domain.WeekdayWednesday:
+			v.Wed = true
+		case domain.WeekdayThursday:
+			v.Thu = true
+		case domain.WeekdayFriday:
+			v.Fri = true
+		case domain.WeekdaySaturday:
+			v.Sat = true
+		case domain.WeekdaySunday:
+			v.Sun = true
+		}
+	}
+	return v
+}
+
 func toOutputRetailPointDTO(rp *domain.RetailPoint) *RetailPointOutputDTO {
+	return toOutputRetailPointDTOWithVisits(rp, VisitsDatesDTO{})
+}
+
+func toOutputRetailPointDTOWithVisits(rp *domain.RetailPoint, visits VisitsDatesDTO) *RetailPointOutputDTO {
 	if rp == nil {
 		return nil
 	}
@@ -191,6 +222,7 @@ func toOutputRetailPointDTO(rp *domain.RetailPoint) *RetailPointOutputDTO {
 		CreatedByEmployeeID: rp.CreatedByEmployeeID,
 		IsActive:            rp.IsActive,
 		TotalDebt:           rp.TotalDebt,
+		Visits:              visits,
 		CreatedAt:           rp.CreatedAt,
 		UpdatedAt:           rp.UpdatedAt,
 	}
@@ -218,7 +250,7 @@ func toOutputVisitDebtSummaries(list []*domain.VisitDebt) []*VisitDebtSummaryDTO
 	return out
 }
 
-func toOutputRetailPointDetailsDTO(d *domain.RetailPointDetails) *RetailPointDetailsOutputDTO {
+func toOutputRetailPointDetailsDTO(d *domain.RetailPointDetails, visits VisitsDatesDTO) *RetailPointDetailsOutputDTO {
 	if d == nil {
 		return nil
 	}
@@ -233,7 +265,7 @@ func toOutputRetailPointDetailsDTO(d *domain.RetailPointDetails) *RetailPointDet
 		})
 	}
 	return &RetailPointDetailsOutputDTO{
-		RetailPoint: toOutputRetailPointDTO(d.RetailPoint),
+		RetailPoint: toOutputRetailPointDTOWithVisits(d.RetailPoint, visits),
 		Orders:      ords,
 		Debts:       toOutputVisitDebtSummaries(d.Debts),
 	}

@@ -40,8 +40,6 @@ func (h *VisitHandlers) StartVisit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, v)
 }
 
-// startVisitRetailPointID reads retail_point_id from the query string, as the mobile app sends it,
-// and falls back to the JSON body.
 func startVisitRetailPointID(r *http.Request) (uuid.UUID, error) {
 	if raw := r.URL.Query().Get("retail_point_id"); raw != "" {
 		id, err := uuid.Parse(raw)

@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"strings"
+	"sort"
 	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
@@ -20,42 +20,35 @@ func NewSalesReportRepository(db DB) *SalesReportRepository {
 }
 
 func (r *SalesReportRepository) GetAgentDailyReport(ctx context.Context, agentID *uuid.UUID, dateFrom, dateTo time.Time) (*domain.DailyReport, error) {
-	var conds = []string{
-		"o.created_at >= $1",
-		"o.created_at <= $2",
-		"o.status != 'CANCELLED'",
-	}
 	args := []any{dateFrom, dateTo}
-	join := ""
+	source := `
+		FROM orders o
+		JOIN order_items oi ON oi.order_id = o.id
+		JOIN products p ON p.id = oi.product_id
+		LEFT JOIN visits v ON v.id = o.actual_visit_id
+		LEFT JOIN visit_plans vp ON vp.id = o.planned_visit_id
+		LEFT JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id
+		JOIN categories c ON c.id = p.category_id
+		WHERE o.status NOT IN ('PENDING', 'CANCELLED')
+		  AND COALESCE(v.started_at, vp.plan_date::timestamp AT TIME ZONE 'Asia/Tashkent') BETWEEN $1 AND $2`
 	if agentID != nil {
-		join = "JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id"
-		conds = append(conds, "rpa.employee_id = $3")
+		source += ` AND COALESCE(v.employee_id, vp.employee_id, rpa.employee_id) = $3`
 		args = append(args, *agentID)
 	}
-	where := strings.Join(conds, " AND ")
 
-	const summaryFmt = `
-		SELECT COALESCE(SUM(o.total_amount), 0), COUNT(DISTINCT o.retail_point_id)
-		FROM orders o %s WHERE %s`
 	var totalAmount decimal.Decimal
 	var acbCount int
-	if err := r.db.QueryRow(ctx, fmt.Sprintf(summaryFmt, join, where), args...).Scan(&totalAmount, &acbCount); err != nil {
+	summaryQuery := `SELECT COALESCE(SUM(oi.quantity * oi.price_at_order), 0), COUNT(DISTINCT o.retail_point_id)` + source
+	if err := r.db.QueryRow(ctx, summaryQuery, args...).Scan(&totalAmount, &acbCount); err != nil {
 		return nil, fmt.Errorf("sales report summary: %w", err)
 	}
 
-	itemsQuery := fmt.Sprintf(`
+	itemsQuery := `
 		SELECT c.id, c.name, p.id, p.name, p.items_in_box,
 		       SUM(oi.quantity) AS qty_pcs,
-		       SUM(oi.quantity * oi.price_at_order) AS prod_amount
-		FROM orders o
-		%s
-		JOIN order_items oi ON oi.order_id = o.id
-		JOIN products p ON p.id = oi.product_id
-		JOIN categories c ON c.id = p.category_id
-		WHERE %s
+		       SUM(oi.quantity * oi.price_at_order) AS prod_amount` + source + `
 		GROUP BY c.id, c.name, p.id, p.name, p.items_in_box
-		ORDER BY c.name ASC, p.name ASC`, join, where)
-
+		ORDER BY c.name ASC, prod_amount DESC, p.name ASC`
 	rows, err := r.db.Query(ctx, itemsQuery, args...)
 	if err != nil {
 		return nil, fmt.Errorf("sales report items: %w", err)
@@ -78,7 +71,7 @@ func (r *SalesReportRepository) GetAgentDailyReport(ctx context.Context, agentID
 		if itemsInBox <= 0 {
 			itemsInBox = 1
 		}
-		volBoxes := decimal.NewFromInt(int64(qtyPcs)).Div(decimal.NewFromInt(int64(itemsInBox)))
+		volBoxes := decimal.NewFromInt(int64(qtyPcs)).Div(decimal.NewFromInt(int64(itemsInBox))).Round(1)
 		totalQty += qtyPcs
 		totalBoxes = totalBoxes.Add(volBoxes)
 
@@ -106,6 +99,10 @@ func (r *SalesReportRepository) GetAgentDailyReport(ctx context.Context, agentID
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+
+	sort.SliceStable(catOrder, func(i, j int) bool {
+		return catOrder[i].TotalAmount.GreaterThan(catOrder[j].TotalAmount)
+	})
 
 	return &domain.DailyReport{
 		TotalAmount:      totalAmount,

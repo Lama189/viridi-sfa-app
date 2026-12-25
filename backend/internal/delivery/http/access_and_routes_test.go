@@ -137,3 +137,36 @@ func TestDailyReportAgentScope(t *testing.T) {
 		})
 	}
 }
+
+// The requests have no body, so an allowed role gets 400 and a forbidden one gets 403.
+func TestStockOperationsAccess(t *testing.T) {
+	h, u, sec := newTestRouter()
+	_, admin := addEmployeeWithToken(u, sec, "+998900000021", domain.EmployeeRoleAdmin)
+	_, agent := addEmployeeWithToken(u, sec, "+998900000022", domain.EmployeeRoleAgent)
+	_, worker := addEmployeeWithToken(u, sec, "+998900000023", domain.EmployeeRoleWarehouseWorker)
+
+	for _, tc := range []struct {
+		path      string
+		staffCode int
+	}{
+		{"/api/v1/stocks", http.StatusForbidden},
+		{"/api/v1/stocks/replenish", http.StatusForbidden},
+		{"/api/v1/stocks/write-off", http.StatusForbidden},
+		{"/api/v1/stocks/adjust", http.StatusBadRequest},
+	} {
+		for _, user := range []struct {
+			name, token string
+			want        int
+		}{
+			{"admin", admin, http.StatusBadRequest},
+			{"agent", agent, tc.staffCode},
+			{"warehouse worker", worker, tc.staffCode},
+		} {
+			t.Run(tc.path+" "+user.name, func(t *testing.T) {
+				if rec := serveWithToken(h, http.MethodPost, tc.path, user.token); rec.Code != user.want {
+					t.Fatalf("expected %d, got %d body=%s", user.want, rec.Code, rec.Body.String())
+				}
+			})
+		}
+	}
+}

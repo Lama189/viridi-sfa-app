@@ -155,10 +155,10 @@ func NewRouter(d RouterDeps) http.Handler {
 	// Stocks
 	r.Route("/api/v1/stocks", func(r chi.Router) {
 		r.Use(empAuth)
-		r.Post("/", catH.CreateStock)
-		r.Post("/replenish", catH.IncreaseStock)
+		r.With(adminOnly).Post("/", catH.CreateStock)
+		r.With(adminOnly).Post("/replenish", catH.IncreaseStock)
 		r.Post("/adjust", catH.AdjustStock)
-		r.Post("/write-off", catH.WriteOffStock)
+		r.With(adminOnly).Post("/write-off", catH.WriteOffStock)
 		r.Get("/", catH.GetStocksByWarehouse)
 		r.Get("/transactions", catH.ListStockTransactions)
 	})

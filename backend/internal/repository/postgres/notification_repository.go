@@ -19,18 +19,24 @@ func NewNotificationRepository(db DB) *NotificationRepository {
 }
 
 func (r *NotificationRepository) Add(ctx context.Context, n *domain.Notification) error {
+	_, err := r.AddOnce(ctx, n)
+	return err
+}
+
+func (r *NotificationRepository) AddOnce(ctx context.Context, n *domain.Notification) (bool, error) {
 	payloadJSON, err := json.Marshal(n.Payload)
 	if err != nil {
-		return fmt.Errorf("marshal notification payload: %w", err)
+		return false, fmt.Errorf("marshal notification payload: %w", err)
 	}
 	const q = `
 		INSERT INTO notifications (id, employee_id, title, body, notification_type, payload, is_read, created_at, read_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
-	_, err = r.db.Exec(ctx, q, n.ID, n.EmployeeID, n.Title, n.Body, n.NotificationType, payloadJSON, n.IsRead, n.CreatedAt, n.ReadAt)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		ON CONFLICT (id) DO NOTHING`
+	tag, err := r.db.Exec(ctx, q, n.ID, n.EmployeeID, n.Title, n.Body, n.NotificationType, payloadJSON, n.IsRead, n.CreatedAt, n.ReadAt)
 	if err != nil {
-		return fmt.Errorf("insert notification: %w", err)
+		return false, fmt.Errorf("insert notification: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() == 1, nil
 }
 
 func (r *NotificationRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Notification, error) {

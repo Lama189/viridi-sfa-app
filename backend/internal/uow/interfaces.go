@@ -303,6 +303,7 @@ type VisitScheduleRuleRepository interface {
 
 type NotificationRepository interface {
 	Add(ctx context.Context, n *domain.Notification) error
+	AddOnce(ctx context.Context, n *domain.Notification) (bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Notification, error)
 	ListByEmployee(ctx context.Context, employeeID uuid.UUID, onlyUnread bool, limit, offset int) ([]*domain.Notification, error)
 	CountUnreadByEmployee(ctx context.Context, employeeID uuid.UUID) (int, error)

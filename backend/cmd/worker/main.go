@@ -14,7 +14,6 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/payments"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/rabbitmq"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/security"
-	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/telegram"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/logger"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/repository/postgres"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/retail"
@@ -77,10 +76,13 @@ func main() {
 		if err != nil {
 			log.Warn("firebase init failed, continuing without push", slog.Any("error", err))
 		}
-		tgNotifier := telegram.NewNotifier(cfg.Telegram.BotToken, log.With("component", "telegram"))
+		var push worker.PushSender
+		if pushSvc != nil {
+			push = pushSvc
+		}
 		clickFiscal := payments.NewClickFiscalClient(cfg.Click, cfg.Fiscal, uowManager, log.With("component", "click_fiscal"))
 
-		consumer := worker.NewOrderEventsConsumer(conn, uowManager, pushSvc, tgNotifier, log).WithClickFiscal(clickFiscal)
+		consumer := worker.NewOrderEventsConsumer(conn, uowManager, push, log).WithClickFiscal(clickFiscal)
 		if err := consumer.Run(ctx); err != nil {
 			log.Error("order events consumer exited with error", slog.Any("error", err))
 			os.Exit(1)

@@ -9,19 +9,22 @@ import (
 	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
-	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/firebase"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/payments"
-	"github.com/Lama189/viridi-sfa-app/backend/internal/infrastructure/telegram"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/uow"
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
+const orderAssignedNotification = "order_assigned_to_visit"
+
+type PushSender interface {
+	SendToEmployee(ctx context.Context, employeeID uuid.UUID, title, body string, data map[string]string) (int, error)
+}
+
 type OrderEventsConsumer struct {
 	conn        *amqp.Connection
 	uowManager  uow.Manager
-	push        *firebase.PushService
-	tg          *telegram.Notifier
+	push        PushSender
 	clickFiscal *payments.ClickFiscalClient
 	logger      *slog.Logger
 }
@@ -29,15 +32,13 @@ type OrderEventsConsumer struct {
 func NewOrderEventsConsumer(
 	conn *amqp.Connection,
 	uowManager uow.Manager,
-	push *firebase.PushService,
-	tg *telegram.Notifier,
+	push PushSender,
 	logger *slog.Logger,
 ) *OrderEventsConsumer {
 	return &OrderEventsConsumer{
 		conn:       conn,
 		uowManager: uowManager,
 		push:       push,
-		tg:         tg,
 		logger:     logger,
 	}
 }
@@ -138,6 +139,7 @@ func (c *OrderEventsConsumer) requeueOrDLQ(ctx context.Context, ch *amqp.Channel
 
 	if retries >= maxRetries {
 		return ch.PublishWithContext(ctx, "", "viridi_order_events_dlq", false, false, amqp.Publishing{
+			MessageId:    d.MessageId,
 			ContentType:  d.ContentType,
 			DeliveryMode: amqp.Persistent,
 			Headers:      headers,
@@ -147,6 +149,7 @@ func (c *OrderEventsConsumer) requeueOrDLQ(ctx context.Context, ch *amqp.Channel
 
 	delayMs := (5 * time.Second * (1 << retries)).Milliseconds()
 	return ch.PublishWithContext(ctx, "", "viridi_order_events_retry", false, false, amqp.Publishing{
+		MessageId:    d.MessageId,
 		ContentType:  d.ContentType,
 		DeliveryMode: amqp.Persistent,
 		Expiration:   strconv.FormatInt(delayMs, 10),
@@ -156,74 +159,111 @@ func (c *OrderEventsConsumer) requeueOrDLQ(ctx context.Context, ch *amqp.Channel
 }
 
 func (c *OrderEventsConsumer) handleDelivery(ctx context.Context, d amqp.Delivery) error {
-	routingKey := c.effectiveRoutingKey(d)
 	var payload map[string]any
 	if err := json.Unmarshal(d.Body, &payload); err != nil {
 		return err
 	}
-
-	orderIDStr, _ := payload["order_id"].(string)
-	rpIDStr, _ := payload["retail_point_id"].(string)
-	rpID, err := uuid.Parse(rpIDStr)
-	if err != nil {
+	switch domain.OrderEventType(c.effectiveRoutingKey(d)) {
+	case domain.OrderEventPlanned:
+		return c.notifyOrderPlanned(ctx, d.MessageId, payload)
+	case domain.OrderEventPaid:
+		return c.sendClickReceipt(ctx, payload)
+	default:
 		return nil
 	}
+}
 
-	var assignedEmployeeID *uuid.UUID
-	var clientChatID *int64
+func (c *OrderEventsConsumer) notifyOrderPlanned(ctx context.Context, messageID string, payload map[string]any) error {
+	orderID, err := uuid.Parse(payloadString(payload, "order_id"))
+	if err != nil {
+		return fmt.Errorf("parse order_id: %w", err)
+	}
+	planDate, err := time.Parse(time.DateOnly, payloadString(payload, "plan_date"))
+	if err != nil {
+		return fmt.Errorf("parse plan_date: %w", err)
+	}
+
+	var notification *domain.Notification
+	var pushBody string
+	var pushData map[string]string
+	created := false
 	err = c.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		assignment, err := u.RetailPointAssignments().GetByRetailPointID(ctx, rpID)
+		order, err := u.Orders().GetByID(ctx, orderID)
+		if err != nil || order == nil {
+			return err
+		}
+		assignment, err := u.RetailPointAssignments().GetByRetailPointID(ctx, order.RetailPointID)
 		if err != nil {
 			return err
 		}
-		if assignment != nil && assignment.EmployeeID != nil {
-			assignedEmployeeID = assignment.EmployeeID
-			n := domain.NewNotification(
-				*assignment.EmployeeID,
-				"Order Update",
-				fmt.Sprintf("Order %s event: %s", orderIDStr, routingKey),
-				routingKey,
-				payload,
-			)
-			if err := u.Notifications().Add(ctx, n); err != nil {
-				return err
-			}
+		if assignment == nil || assignment.EmployeeID == nil {
+			return nil
 		}
-		orderID, err := uuid.Parse(orderIDStr)
-		if err == nil {
-			order, err := u.Orders().GetByID(ctx, orderID)
-			if err == nil && order != nil {
-				cl, err := u.Clients().GetByID(ctx, order.CreatedByID)
-				if err == nil && cl != nil && cl.TelegramChatID != nil {
-					clientChatID = cl.TelegramChatID
-				}
-			}
+		pointName := "Торговая точка"
+		point, err := u.RetailPoints().GetByID(ctx, order.RetailPointID)
+		if err != nil {
+			return err
 		}
-		return nil
+		if point != nil {
+			pointName = point.Name
+		}
+
+		date := planDate.Format("02.01.2006")
+		pushBody = fmt.Sprintf("Точка «%s», %s", pointName, date)
+		pushData = map[string]string{
+			"order_id":          order.ID.String(),
+			"retail_point_id":   order.RetailPointID.String(),
+			"retail_point_name": pointName,
+			"planned_visit_id":  payloadString(payload, "planned_visit_id"),
+			"plan_date":         planDate.Format(time.DateOnly),
+			"total_amount":      order.TotalAmount.String(),
+			"total_volume":      order.TotalVolume.String(),
+			"notification_type": orderAssignedNotification,
+		}
+		data := make(map[string]any, len(pushData))
+		for key, value := range pushData {
+			data[key] = value
+		}
+		data["total_amount"] = order.TotalAmount.InexactFloat64()
+		data["total_volume"] = order.TotalVolume.InexactFloat64()
+
+		notification = domain.NewNotification(
+			*assignment.EmployeeID,
+			"Заказ назначен на ваш визит",
+			fmt.Sprintf("Заказ #%s назначен на визит в торговую точку «%s» %s.", order.ID.String()[:8], pointName, date),
+			orderAssignedNotification,
+			data,
+		)
+		if id, err := uuid.Parse(messageID); err == nil {
+			notification.ID = id
+		}
+		created, err = u.Notifications().AddOnce(ctx, notification)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-
-	if assignedEmployeeID != nil && c.push != nil {
-		_, _ = c.push.SendToEmployee(ctx, *assignedEmployeeID, "Order Update", fmt.Sprintf("Event: %s", routingKey), map[string]string{
-			"order_id":   orderIDStr,
-			"event_type": routingKey,
-		})
+	if !created || c.push == nil {
+		return nil
 	}
-	if clientChatID != nil && c.tg != nil {
-		c.tg.SendNotification(ctx, *clientChatID, fmt.Sprintf("Order %s: %s", orderIDStr, routingKey))
-	}
-	if routingKey == string(domain.OrderEventPaid) && c.clickFiscal != nil {
-		if provider, _ := payload["provider"].(string); provider == string(domain.PaymentProviderClick) {
-			if txIDStr, _ := payload["payment_tx_id"].(string); txIDStr != "" {
-				if txID, err := uuid.Parse(txIDStr); err == nil {
-					if err := c.clickFiscal.SendReceipt(ctx, txID); err != nil {
-						return err
-					}
-				}
-			}
-		}
+	if _, err := c.push.SendToEmployee(ctx, notification.EmployeeID, notification.Title, pushBody, pushData); err != nil {
+		c.logger.Warn("failed to send push notification", slog.String("order_id", orderID.String()), slog.Any("error", err))
 	}
 	return nil
+}
+
+func (c *OrderEventsConsumer) sendClickReceipt(ctx context.Context, payload map[string]any) error {
+	if c.clickFiscal == nil || payloadString(payload, "provider") != string(domain.PaymentProviderClick) {
+		return nil
+	}
+	txID, err := uuid.Parse(payloadString(payload, "payment_tx_id"))
+	if err != nil {
+		return nil
+	}
+	return c.clickFiscal.SendReceipt(ctx, txID)
+}
+
+func payloadString(payload map[string]any, key string) string {
+	value, _ := payload[key].(string)
+	return value
 }

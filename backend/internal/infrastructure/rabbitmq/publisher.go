@@ -60,6 +60,7 @@ func (p *Publisher) Publish(ctx context.Context, msg *domain.OutboxMessage) erro
 		false,
 		false,
 		amqp.Publishing{
+			MessageId:    msg.ID.String(),
 			ContentType:  "application/json",
 			DeliveryMode: amqp.Persistent,
 			Body:         body,

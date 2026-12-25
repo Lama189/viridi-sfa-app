@@ -126,7 +126,7 @@ func (r *VisitRepository) CountCompletedByPlan(ctx context.Context, planID, empl
 		JOIN visits v ON v.retail_point_id = vpi.retail_point_id AND v.employee_id = vp.employee_id
 		WHERE vp.id = $1 AND vp.employee_id = $2
 		  AND v.status = 'COMPLETED'
-		  AND v.finished_at::date = vp.plan_date`
+		  AND (v.finished_at AT TIME ZONE 'Asia/Tashkent')::date = vp.plan_date`
 	var cnt int
 	if err := r.db.QueryRow(ctx, q, planID, employeeID).Scan(&cnt); err != nil {
 		return 0, fmt.Errorf("count completed by plan: %w", err)

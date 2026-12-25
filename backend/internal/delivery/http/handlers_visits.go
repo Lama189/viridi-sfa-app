@@ -276,7 +276,7 @@ func (h *VisitHandlers) GetVisitPlanByID(w http.ResponseWriter, r *http.Request)
 
 func (h *VisitHandlers) GetTodayVisitPlan(w http.ResponseWriter, r *http.Request) {
 	emp := getEmployee(r.Context())
-	p, err := h.visitsSvc.GetVisitPlanByEmployeeAndDate(r.Context(), emp.ID, time.Now().UTC().Truncate(24*time.Hour))
+	p, err := h.visitsSvc.GetVisitPlanByEmployeeAndDate(r.Context(), emp.ID, domain.BusinessDay(time.Now()))
 	if err != nil {
 		writeError(w, err)
 		return

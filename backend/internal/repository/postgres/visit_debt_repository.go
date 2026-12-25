@@ -78,7 +78,7 @@ func (r *VisitDebtRepository) CountByEmployeeAndDate(ctx context.Context, employ
 		SELECT COUNT(vd.id)
 		FROM visit_debts vd
 		JOIN visits v ON v.id = vd.visit_id
-		WHERE v.employee_id = $1 AND vd.created_at::date = $2::date`
+		WHERE v.employee_id = $1 AND (vd.created_at AT TIME ZONE 'Asia/Tashkent')::date = $2::date`
 	var cnt int
 	if err := r.db.QueryRow(ctx, q, employeeID, targetDate).Scan(&cnt); err != nil {
 		return 0, fmt.Errorf("count visit debts: %w", err)

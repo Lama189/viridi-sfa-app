@@ -326,7 +326,7 @@ func ensureClientAccess(ctx context.Context, u uow.UnitOfWork, o *domain.Order, 
 func (s *Service) LoadTodayOrders(ctx context.Context, employeeID uuid.UUID) ([]*OrderOutputDTO, error) {
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		today := time.Now().UTC().Truncate(24 * time.Hour)
+		today := domain.BusinessDay(time.Now())
 		plan, err := u.VisitPlans().GetByEmployeeAndDate(ctx, employeeID, today)
 		if err != nil {
 			return err

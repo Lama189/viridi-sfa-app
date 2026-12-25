@@ -23,7 +23,7 @@ func (s *Service) assignToNextVisit(ctx context.Context, u uow.UnitOfWork, o *do
 		return nil
 	}
 
-	fromDate := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, s.minDeliveryDaysOffset)
+	fromDate := domain.BusinessDay(time.Now()).AddDate(0, 0, s.minDeliveryDaysOffset)
 	plan, err := u.VisitPlans().FindNextPlanForRetailPoint(ctx, *assignment.EmployeeID, o.RetailPointID, fromDate)
 	if err != nil {
 		return err

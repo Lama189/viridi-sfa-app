@@ -140,6 +140,7 @@ func (s *Service) GetVisit(ctx context.Context, visitID uuid.UUID) (*VisitOutput
 
 func (s *Service) GetVisitDetails(ctx context.Context, visitID uuid.UUID) (*VisitDetailsOutputDTO, error) {
 	var res *domain.VisitDetails
+	var orders visitOrders
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		d, err := u.Visits().GetDetailsByID(ctx, visitID)
 		if err != nil {
@@ -148,10 +149,92 @@ func (s *Service) GetVisitDetails(ctx context.Context, visitID uuid.UUID) (*Visi
 		if d == nil {
 			return domain.ErrVisitNotFound
 		}
+		orders, err = loadVisitOrders(ctx, u, d.Visit)
+		if err != nil {
+			return err
+		}
 		res = d
 		return nil
 	})
-	return toOutputVisitDetailsDTO(res), err
+	return toOutputVisitDetailsDTO(res, orders), err
+}
+
+type visitOrders struct {
+	created     []*domain.Order
+	delivery    []*domain.Order
+	activePoint []*domain.Order
+}
+
+func loadVisitOrders(ctx context.Context, u uow.UnitOfWork, visit *domain.Visit) (visitOrders, error) {
+	var res visitOrders
+
+	created, err := u.Orders().ListBySourceVisit(ctx, visit.ID, nil)
+	if err != nil {
+		return res, err
+	}
+	res.created = created
+
+	seenDelivery := make(map[uuid.UUID]struct{})
+	addDelivery := func(o *domain.Order) {
+		if _, ok := seenDelivery[o.ID]; ok {
+			return
+		}
+		seenDelivery[o.ID] = struct{}{}
+		res.delivery = append(res.delivery, o)
+	}
+
+	if visit.StartedAt != nil {
+		planDate := visit.StartedAt.UTC().Truncate(24 * time.Hour)
+		plan, err := u.VisitPlans().GetByEmployeeAndDate(ctx, visit.EmployeeID, planDate)
+		if err != nil {
+			return res, err
+		}
+		if plan != nil {
+			planned, err := u.Orders().ListByPlannedVisit(ctx, plan.ID, nil)
+			if err != nil {
+				return res, err
+			}
+			for _, o := range planned {
+				deliveredInVisit := o.ActualVisitID != nil && *o.ActualVisitID == visit.ID
+				if o.RetailPointID == visit.RetailPointID && (o.Status != domain.OrderStatusDelivered || deliveredInVisit) {
+					addDelivery(o)
+				}
+			}
+		}
+	}
+
+	delivered, err := u.Orders().ListByActualVisit(ctx, visit.ID, nil)
+	if err != nil {
+		return res, err
+	}
+	for _, o := range delivered {
+		addDelivery(o)
+	}
+
+	active, err := u.Orders().ListByRetailPoint(ctx, visit.RetailPointID, []domain.OrderStatus{
+		domain.OrderStatusPending,
+		domain.OrderStatusConfirmed,
+		domain.OrderStatusAssemblyStarted,
+		domain.OrderStatusAssembled,
+		domain.OrderStatusLoaded,
+		domain.OrderStatusShipped,
+	})
+	if err != nil {
+		return res, err
+	}
+	excluded := make(map[uuid.UUID]struct{}, len(created)+len(seenDelivery))
+	for _, o := range created {
+		excluded[o.ID] = struct{}{}
+	}
+	for id := range seenDelivery {
+		excluded[id] = struct{}{}
+	}
+	for _, o := range active {
+		if _, ok := excluded[o.ID]; !ok {
+			res.activePoint = append(res.activePoint, o)
+		}
+	}
+	return res, nil
 }
 
 func (s *Service) ListVisits(ctx context.Context, employeeID, retailPointID *uuid.UUID, status *domain.VisitStatus) ([]*VisitOutputDTO, error) {

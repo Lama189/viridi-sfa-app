@@ -43,11 +43,24 @@ type VisitRetailPointShortDTO struct {
 	Longitude  *decimal.Decimal  `json:"longitude,omitempty"`
 }
 
+type VisitOrderShortDTO struct {
+	ID          uuid.UUID          `json:"id"`
+	Status      domain.OrderStatus `json:"status"`
+	TotalAmount decimal.Decimal    `json:"total_amount"`
+	TotalVolume decimal.Decimal    `json:"total_volume"`
+	CreatedAt   time.Time          `json:"created_at"`
+}
+
 type VisitDetailsOutputDTO struct {
-	Visit       *VisitOutputDTO           `json:"visit"`
-	RetailPoint *VisitRetailPointShortDTO `json:"retail_point,omitempty"`
-	Debts       []*VisitDebtOutputDTO     `json:"debts"`
-	Media       []*VisitMediaOutputDTO    `json:"media"`
+	*VisitOutputDTO
+	Visit             *VisitOutputDTO           `json:"visit"`
+	RetailPoint       *VisitRetailPointShortDTO `json:"retail_point,omitempty"`
+	CreatedOrders     []*VisitOrderShortDTO     `json:"created_orders"`
+	DeliveryOrders    []*VisitOrderShortDTO     `json:"delivery_orders"`
+	ActivePointOrders []*VisitOrderShortDTO     `json:"active_point_orders"`
+	Orders            []*VisitOrderShortDTO     `json:"orders"`
+	Debts             []*VisitDebtOutputDTO     `json:"debts"`
+	Media             []*VisitMediaOutputDTO    `json:"media"`
 }
 
 type VisitPlanItemOutputDTO struct {
@@ -115,7 +128,21 @@ func toOutputVisitMediaDTO(m *domain.VisitMedia) *VisitMediaOutputDTO {
 	}
 }
 
-func toOutputVisitDetailsDTO(d *domain.VisitDetails) *VisitDetailsOutputDTO {
+func toOutputVisitOrderDTOs(list []*domain.Order) []*VisitOrderShortDTO {
+	out := make([]*VisitOrderShortDTO, 0, len(list))
+	for _, o := range list {
+		out = append(out, &VisitOrderShortDTO{
+			ID:          o.ID,
+			Status:      o.Status,
+			TotalAmount: o.TotalAmount,
+			TotalVolume: o.TotalVolume,
+			CreatedAt:   o.CreatedAt,
+		})
+	}
+	return out
+}
+
+func toOutputVisitDetailsDTO(d *domain.VisitDetails, orders visitOrders) *VisitDetailsOutputDTO {
 	if d == nil {
 		return nil
 	}
@@ -138,11 +165,18 @@ func toOutputVisitDetailsDTO(d *domain.VisitDetails) *VisitDetailsOutputDTO {
 	for _, m := range d.Media {
 		media = append(media, toOutputVisitMediaDTO(m))
 	}
+	visit := toOutputVisitDTO(d.Visit)
+	created := toOutputVisitOrderDTOs(orders.created)
 	return &VisitDetailsOutputDTO{
-		Visit:       toOutputVisitDTO(d.Visit),
-		RetailPoint: rp,
-		Debts:       debts,
-		Media:       media,
+		VisitOutputDTO:    visit,
+		Visit:             visit,
+		RetailPoint:       rp,
+		CreatedOrders:     created,
+		DeliveryOrders:    toOutputVisitOrderDTOs(orders.delivery),
+		ActivePointOrders: toOutputVisitOrderDTOs(orders.activePoint),
+		Orders:            created,
+		Debts:             debts,
+		Media:             media,
 	}
 }
 

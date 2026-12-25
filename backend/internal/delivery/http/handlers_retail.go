@@ -60,7 +60,12 @@ func (h *RetailHandlers) BulkCreateRetailPoints(w http.ResponseWriter, r *http.R
 
 func (h *RetailHandlers) ListRetailPoints(w http.ResponseWriter, r *http.Request) {
 	onlyActive := r.URL.Query().Get("only_active") != "false"
-	list, err := h.svc.ListRetailPoints(r.Context(), onlyActive)
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := h.svc.ListRetailPointsPage(r.Context(), onlyActive, limit, offset)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -77,11 +77,17 @@ type httpRPRepo struct {
 	items           []*domain.RetailPoint
 	deleted         []uuid.UUID
 	debtorsEmployee *uuid.UUID
+	limit, offset   int
 }
 
 func (r *httpRPRepo) ListDebtors(_ context.Context, employeeID *uuid.UUID, _, _ int) ([]*uow.RetailPointDebtor, error) {
 	r.debtorsEmployee = employeeID
 	return nil, nil
+}
+
+func (r *httpRPRepo) ListPaginated(_ context.Context, _ bool, limit, offset int) ([]*domain.RetailPoint, error) {
+	r.limit, r.offset = limit, offset
+	return r.items, nil
 }
 
 func (r *httpRPRepo) ListAll(_ context.Context, _ bool) ([]*domain.RetailPoint, error) {

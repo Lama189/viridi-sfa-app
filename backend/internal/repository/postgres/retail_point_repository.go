@@ -165,15 +165,13 @@ func (r *RetailPointRepository) ListByEmployeeAndPlanDate(ctx context.Context, e
 	return r.scanMany(r.db.Query(ctx, q, employeeID, planDate))
 }
 
-func (r *RetailPointRepository) ListPaginated(ctx context.Context, employeeID uuid.UUID, limit, offset int) ([]*domain.RetailPoint, error) {
-	q := `
-		SELECT ` + retailPointCols + `
-		FROM retail_points rp
-		JOIN retail_point_assignments rpa ON rpa.retail_point_id = rp.id
-		WHERE rpa.employee_id = $1 AND rp.is_active = TRUE
-		ORDER BY rp.name ASC
-		LIMIT $2 OFFSET $3`
-	return r.scanMany(r.db.Query(ctx, q, employeeID, limit, offset))
+func (r *RetailPointRepository) ListPaginated(ctx context.Context, onlyActive bool, limit, offset int) ([]*domain.RetailPoint, error) {
+	q := `SELECT ` + retailPointCols + ` FROM retail_points rp`
+	if onlyActive {
+		q += ` WHERE rp.is_active = TRUE`
+	}
+	q += ` ORDER BY rp.name ASC, rp.id ASC LIMIT $1 OFFSET $2`
+	return r.scanMany(r.db.Query(ctx, q, limit, offset))
 }
 
 func (r *RetailPointRepository) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*uow.RetailPointDebtor, error) {

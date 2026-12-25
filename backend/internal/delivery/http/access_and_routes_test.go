@@ -207,3 +207,34 @@ func TestStaffAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestListQueryParams(t *testing.T) {
+	h, u, sec := newTestRouter()
+	_, admin := addEmployeeWithToken(u, sec, "+998900000031", domain.EmployeeRoleAdmin)
+
+	for _, tc := range []struct {
+		query         string
+		limit, offset int
+	}{
+		{"", 50, 0},
+		{"?limit=20&offset=40", 20, 40},
+	} {
+		rec := serveWithToken(h, http.MethodGet, "/api/v1/retail_points"+tc.query, admin)
+		if rec.Code != http.StatusOK || u.rps.limit != tc.limit || u.rps.offset != tc.offset {
+			t.Fatalf("%q: code=%d limit=%d offset=%d", tc.query, rec.Code, u.rps.limit, u.rps.offset)
+		}
+	}
+
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/retail_points?limit=201"},
+		{http.MethodGet, "/api/v1/retail_points?offset=-1"},
+		{http.MethodGet, "/api/v1/warehouses?is_active=maybe"},
+		{http.MethodGet, "/api/v1/stocks/transactions?reference_id=bad"},
+		{http.MethodPost, "/api/v1/visit-plans/generate-routes?from=yesterday"},
+		{http.MethodPost, "/api/v1/visit-plans/generate-routes?from=yesterday&start=today"},
+	} {
+		if rec := serveWithToken(h, tc.method, tc.path, admin); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: expected 400, got %d body=%s", tc.path, rec.Code, rec.Body.String())
+		}
+	}
+}

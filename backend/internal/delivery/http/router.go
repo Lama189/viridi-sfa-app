@@ -71,10 +71,11 @@ func NewRouter(d RouterDeps) http.Handler {
 	anyAuth := AuthAnyUserMiddleware(d.Security, d.AuthSvc)
 	b2cAuth := AuthB2CAPIKeyMiddleware(d.Config.B2C.ServiceAPIKey)
 	adminOnly := RequireRoles(domain.EmployeeRoleAdmin)
+	warehouseStaff := RequireRoles(domain.EmployeeRoleAdmin, domain.EmployeeRoleWarehouseWorker)
 
 	// Employees
 	r.Route("/api/v1/employees", func(r chi.Router) {
-		r.Post("/register", authH.RegisterEmployee)
+		r.With(empAuth, adminOnly).Post("/register", authH.RegisterEmployee)
 		r.Post("/login", authH.LoginEmployee)
 		r.Post("/refresh", authH.RefreshEmployee)
 		r.Group(func(r chi.Router) {
@@ -83,8 +84,8 @@ func NewRouter(d RouterDeps) http.Handler {
 			r.Post("/fcm-token", authH.RegisterDevice)
 			r.Delete("/fcm-token", authH.RemoveDevice)
 			r.Get("/devices", authH.ListMyDevices)
-			r.Get("/", authH.ListEmployees)
-			r.Get("/{employee_id}", authH.GetEmployee)
+			r.With(adminOnly).Get("/", authH.ListEmployees)
+			r.With(adminOnly).Get("/{employee_id}", authH.GetEmployee)
 			r.With(adminOnly).Patch("/{employee_id}", authH.UpdateEmployee)
 			r.With(adminOnly).Delete("/{employee_id}", authH.DeleteEmployee)
 		})
@@ -122,7 +123,7 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Get("/", catH.ListCategories)
 		r.Get("/{category_id}", catH.GetCategory)
 		r.Group(func(r chi.Router) {
-			r.Use(empAuth)
+			r.Use(empAuth, adminOnly)
 			r.Post("/", catH.CreateCategory)
 			r.Patch("/{category_id}", catH.UpdateCategory)
 			r.Delete("/{category_id}", catH.DeleteCategory)
@@ -131,13 +132,11 @@ func NewRouter(d RouterDeps) http.Handler {
 
 	// Warehouses
 	r.Route("/api/v1/warehouses", func(r chi.Router) {
+		r.Use(empAuth)
 		r.Get("/", catH.ListWarehouses)
 		r.Get("/{warehouse_id}", catH.GetWarehouse)
-		r.Group(func(r chi.Router) {
-			r.Use(empAuth)
-			r.Post("/", catH.CreateWarehouse)
-			r.Patch("/{warehouse_id}", catH.UpdateWarehouse)
-		})
+		r.With(adminOnly).Post("/", catH.CreateWarehouse)
+		r.With(adminOnly).Patch("/{warehouse_id}", catH.UpdateWarehouse)
 	})
 
 	// Products
@@ -145,7 +144,7 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Get("/", catH.ListProducts)
 		r.Get("/{product_id}", catH.GetProduct)
 		r.Group(func(r chi.Router) {
-			r.Use(empAuth)
+			r.Use(empAuth, adminOnly)
 			r.Post("/", catH.CreateProduct)
 			r.Patch("/{product_id}", catH.UpdateProduct)
 			r.Delete("/{product_id}", catH.DeleteProduct)
@@ -156,9 +155,9 @@ func NewRouter(d RouterDeps) http.Handler {
 	r.Route("/api/v1/stocks", func(r chi.Router) {
 		r.Use(empAuth)
 		r.With(adminOnly).Post("/", catH.CreateStock)
-		r.With(adminOnly).Post("/replenish", catH.IncreaseStock)
+		r.With(warehouseStaff).Post("/replenish", catH.IncreaseStock)
 		r.Post("/adjust", catH.AdjustStock)
-		r.With(adminOnly).Post("/write-off", catH.WriteOffStock)
+		r.With(warehouseStaff).Post("/write-off", catH.WriteOffStock)
 		r.Get("/", catH.GetStocksByWarehouse)
 		r.Get("/transactions", catH.ListStockTransactions)
 	})
@@ -175,7 +174,7 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Use(empAuth)
 		r.Get("/by-weekday/{weekday}", retH.ListRetailPointsByWeekday)
 		r.Post("/", retH.CreateRetailPoint)
-		r.Post("/bulk", retH.BulkCreateRetailPoints)
+		r.With(adminOnly).Post("/bulk", retH.BulkCreateRetailPoints)
 		r.Get("/", retH.ListRetailPoints)
 		r.Get("/my", retH.ListMyRetailPoints)
 		r.Get("/debtors", retH.ListDebtors)

@@ -138,35 +138,72 @@ func TestDailyReportAgentScope(t *testing.T) {
 	}
 }
 
-// The requests have no body, so an allowed role gets 400 and a forbidden one gets 403.
-func TestStockOperationsAccess(t *testing.T) {
+// The requests have no body or an unknown id, so an allowed role gets past the
+// role check to another error, and a forbidden one gets 403.
+func TestStaffAccess(t *testing.T) {
 	h, u, sec := newTestRouter()
 	_, admin := addEmployeeWithToken(u, sec, "+998900000021", domain.EmployeeRoleAdmin)
 	_, agent := addEmployeeWithToken(u, sec, "+998900000022", domain.EmployeeRoleAgent)
 	_, worker := addEmployeeWithToken(u, sec, "+998900000023", domain.EmployeeRoleWarehouseWorker)
 
+	const (
+		adminOnly = iota
+		warehouseStaff
+		allStaff
+	)
 	for _, tc := range []struct {
-		path      string
-		staffCode int
+		method, path string
+		access       int
 	}{
-		{"/api/v1/stocks", http.StatusForbidden},
-		{"/api/v1/stocks/replenish", http.StatusForbidden},
-		{"/api/v1/stocks/write-off", http.StatusForbidden},
-		{"/api/v1/stocks/adjust", http.StatusBadRequest},
+		{http.MethodPost, "/api/v1/stocks", adminOnly},
+		{http.MethodPost, "/api/v1/stocks/replenish", warehouseStaff},
+		{http.MethodPost, "/api/v1/stocks/write-off", warehouseStaff},
+		{http.MethodPost, "/api/v1/stocks/adjust", allStaff},
+		{http.MethodPost, "/api/v1/categories", adminOnly},
+		{http.MethodPatch, "/api/v1/categories/bad", adminOnly},
+		{http.MethodDelete, "/api/v1/categories/bad", adminOnly},
+		{http.MethodPost, "/api/v1/products", adminOnly},
+		{http.MethodPatch, "/api/v1/products/bad", adminOnly},
+		{http.MethodDelete, "/api/v1/products/bad", adminOnly},
+		{http.MethodPost, "/api/v1/warehouses", adminOnly},
+		{http.MethodPatch, "/api/v1/warehouses/bad", adminOnly},
+		{http.MethodGet, "/api/v1/warehouses/bad", allStaff},
+		{http.MethodPost, "/api/v1/retail_points/bulk", adminOnly},
+		{http.MethodPost, "/api/v1/employees/register", adminOnly},
+		{http.MethodGet, "/api/v1/employees/bad", adminOnly},
 	} {
 		for _, user := range []struct {
 			name, token string
-			want        int
+			allowed     bool
 		}{
-			{"admin", admin, http.StatusBadRequest},
-			{"agent", agent, tc.staffCode},
-			{"warehouse worker", worker, tc.staffCode},
+			{"admin", admin, true},
+			{"agent", agent, tc.access == allStaff},
+			{"warehouse worker", worker, tc.access != adminOnly},
 		} {
-			t.Run(tc.path+" "+user.name, func(t *testing.T) {
-				if rec := serveWithToken(h, http.MethodPost, tc.path, user.token); rec.Code != user.want {
-					t.Fatalf("expected %d, got %d body=%s", user.want, rec.Code, rec.Body.String())
+			t.Run(tc.method+" "+tc.path+" "+user.name, func(t *testing.T) {
+				want := http.StatusForbidden
+				if user.allowed {
+					want = http.StatusBadRequest
+				}
+				if rec := serveWithToken(h, tc.method, tc.path, user.token); rec.Code != want {
+					t.Fatalf("expected %d, got %d body=%s", want, rec.Code, rec.Body.String())
 				}
 			})
+		}
+	}
+
+	if rec := serveWithToken(h, http.MethodGet, "/api/v1/employees", agent); rec.Code != http.StatusForbidden {
+		t.Fatalf("agent must not list employees, got %d", rec.Code)
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/employees/register"},
+		{http.MethodGet, "/api/v1/warehouses"},
+		{http.MethodGet, "/api/v1/warehouses/bad"},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s without a token: expected 401, got %d", tc.method, tc.path, rec.Code)
 		}
 	}
 }

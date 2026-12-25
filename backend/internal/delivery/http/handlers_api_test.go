@@ -69,7 +69,7 @@ func TestAPIRoutesTableDrivenAuthAndValidation(t *testing.T) {
 		{"client_cannot_access_employee_route", http.MethodGet, "/api/v1/employees/me", "", clientTok, "", http.StatusForbidden},
 
 		// Bad JSON / validation -> 400
-		{"register_employee_bad_json", http.MethodPost, "/api/v1/employees/register", `{bad`, "", "", http.StatusBadRequest},
+		{"register_employee_bad_json", http.MethodPost, "/api/v1/employees/register", `{bad`, adminTok, "", http.StatusBadRequest},
 		{"login_employee_bad_json", http.MethodPost, "/api/v1/employees/login", `{bad`, "", "", http.StatusBadRequest},
 		{"join_by_invite_empty", http.MethodPost, "/api/v1/clients/join-by-invite", `{}`, "", "", http.StatusBadRequest},
 		{"by_telegram_invalid_id", http.MethodGet, "/api/v1/clients/by-telegram/not-a-number", "", "", "", http.StatusBadRequest},

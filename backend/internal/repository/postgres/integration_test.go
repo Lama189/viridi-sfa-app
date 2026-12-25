@@ -247,7 +247,7 @@ func TestIntegrationRetailOrdersPaymentsVisitsRepos(t *testing.T) {
 		if exists, err := u.Orders().ExistsByCreator(ctx, uuid.New()); err != nil || exists {
 			t.Fatalf("ExistsByCreator for unknown creator: got %v err=%v", exists, err)
 		}
-		if counts, err := u.Orders().GetCountsByStatus(ctx, &emp.ID); err != nil || counts[domain.OrderStatusPending] != 1 {
+		if counts, err := u.Orders().GetCountsByStatus(ctx); err != nil || counts[domain.OrderStatusPending] != 1 {
 			t.Fatalf("GetCountsByStatus failed: %+v err=%v", counts, err)
 		}
 		if gotPay, err := u.Payments().GetByProviderExternalIDForUpdate(ctx, domain.PaymentProviderPayme, "ext-1"); err != nil || gotPay == nil {

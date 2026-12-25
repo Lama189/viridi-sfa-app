@@ -138,6 +138,12 @@ func TestIntegrationOrderResponsesAreHydrated(t *testing.T) {
 		}
 	}
 
+	// The retail point has no assigned agent, its orders must be counted anyway.
+	counts, err := svc.GetCountsByStatus(ctx)
+	if err != nil || counts[domain.OrderStatusPending] != 2 || len(counts) != 8 {
+		t.Fatalf("counters: %v, %v", counts, err)
+	}
+
 	if _, err := svc.TransitionOrderStatus(ctx, byClient.ID, emp.ID, "confirm", &plan.ID); err != nil {
 		t.Fatal(err)
 	}

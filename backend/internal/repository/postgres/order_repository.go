@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
@@ -290,21 +289,9 @@ func (r *OrderRepository) GetStatisticsByEmployeeAndDate(ctx context.Context, em
 	return count, amount, nil
 }
 
-func (r *OrderRepository) GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error) {
-	var conds []string
-	var args []any
-	join := ""
-	if employeeID != nil {
-		join = "JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id"
-		conds = append(conds, "rpa.employee_id = $1")
-		args = append(args, *employeeID)
-	}
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
-	q := fmt.Sprintf(`SELECT o.status::text, COUNT(o.id) FROM orders o %s %s GROUP BY o.status`, join, where)
-	rows, err := r.db.Query(ctx, q, args...)
+func (r *OrderRepository) GetCountsByStatus(ctx context.Context) (map[domain.OrderStatus]int, error) {
+	const q = `SELECT status::text, COUNT(id) FROM orders GROUP BY status`
+	rows, err := r.db.Query(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("order counts by status: %w", err)
 	}

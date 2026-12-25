@@ -40,6 +40,13 @@ func (r *httpOrderRepo) Add(_ context.Context, o *domain.Order) error {
 	r.added = append(r.added, o)
 	return nil
 }
+func (r *httpOrderRepo) GetCountsByStatus(_ context.Context) (map[domain.OrderStatus]int, error) {
+	counts := map[domain.OrderStatus]int{}
+	for _, o := range r.added {
+		counts[o.Status]++
+	}
+	return counts, nil
+}
 func (r *httpOrderRepo) Hydrate(_ context.Context, _ []*domain.Order) error { return nil }
 func (r *httpOrderRepo) List(_ context.Context, statuses []domain.OrderStatus, _, _ int) ([]*domain.Order, error) {
 	r.statuses = statuses
@@ -149,5 +156,28 @@ func TestOrderListsFilterByStatuses(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestOrderCountersCoverAllOrdersAndStatuses(t *testing.T) {
+	h, u, sec := newTestRouter()
+	admin := domain.NewEmployee("+998900000014", "hash", "Admin", domain.EmployeeRoleAdmin)
+	_ = u.emps.Add(context.Background(), admin)
+	tok, _ := sec.GenerateAccessToken(admin.ID.String(), map[string]any{"role": "admin", "user_type": "employee"})
+	u.orders.added = []*domain.Order{
+		domain.NewOrder(uuid.New(), uuid.New(), uuid.New(), nil),
+		domain.NewOrder(uuid.New(), uuid.New(), uuid.New(), nil),
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/orders/counters", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var got map[string]int
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("status %d body=%s err=%v", rec.Code, rec.Body.String(), err)
+	}
+	if len(got) != 8 || got["pending"] != 2 || got["delivered"] != 0 {
+		t.Fatalf("unexpected counters: %v", got)
 	}
 }

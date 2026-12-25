@@ -228,7 +228,7 @@ type OrderRepository interface {
 	Update(ctx context.Context, order *domain.Order) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	GetStatisticsByEmployeeAndDate(ctx context.Context, employeeID uuid.UUID, targetDate time.Time) (int, decimal.Decimal, error)
-	GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error)
+	GetCountsByStatus(ctx context.Context) (map[domain.OrderStatus]int, error)
 }
 
 type OrderItemRepository interface {

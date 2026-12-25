@@ -141,12 +141,7 @@ func (h *OrderHandlers) MarkOrderPaid(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OrderHandlers) GetOrdersCounters(w http.ResponseWriter, r *http.Request) {
-	emp := getEmployee(r.Context())
-	var empID *uuid.UUID
-	if emp != nil {
-		empID = &emp.ID
-	}
-	counts, err := h.svc.GetCountsByStatus(r.Context(), empID)
+	counts, err := h.svc.GetCountsByStatus(r.Context())
 	if err != nil {
 		writeError(w, err)
 		return

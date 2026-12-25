@@ -171,7 +171,7 @@ func (r *memOrdRepo) ListByPlannedVisit(_ context.Context, planID uuid.UUID, sta
 	return out, nil
 }
 func (r *memOrdRepo) Update(_ context.Context, o *domain.Order) error { r.items[o.ID] = o; return nil }
-func (r *memOrdRepo) GetCountsByStatus(_ context.Context, _ *uuid.UUID) (map[domain.OrderStatus]int, error) {
+func (r *memOrdRepo) GetCountsByStatus(_ context.Context) (map[domain.OrderStatus]int, error) {
 	res := map[domain.OrderStatus]int{}
 	for _, o := range r.items {
 		res[o.Status]++

@@ -252,14 +252,31 @@ func (s *Service) ListOrdersByClientRetailPoint(ctx context.Context, clientID uu
 	return toOutputOrderDTOs(res), nil
 }
 
-func (s *Service) GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error) {
-	var res map[domain.OrderStatus]int
+func (s *Service) GetCountsByStatus(ctx context.Context) (map[domain.OrderStatus]int, error) {
+	res := map[domain.OrderStatus]int{
+		domain.OrderStatusPending:         0,
+		domain.OrderStatusConfirmed:       0,
+		domain.OrderStatusAssemblyStarted: 0,
+		domain.OrderStatusAssembled:       0,
+		domain.OrderStatusLoaded:          0,
+		domain.OrderStatusShipped:         0,
+		domain.OrderStatusDelivered:       0,
+		domain.OrderStatusCancelled:       0,
+	}
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		counts, err := u.Orders().GetCountsByStatus(ctx, employeeID)
-		res = counts
-		return err
+		counts, err := u.Orders().GetCountsByStatus(ctx)
+		if err != nil {
+			return err
+		}
+		for status, count := range counts {
+			res[status] = count
+		}
+		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 func (s *Service) CancelOrderForClient(ctx context.Context, orderID, clientID uuid.UUID) (*OrderOutputDTO, error) {

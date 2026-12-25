@@ -209,17 +209,22 @@ func (h *AuthHandlers) DeleteEmployee(w http.ResponseWriter, r *http.Request) {
 // --- Clients ---
 
 func (h *AuthHandlers) RegisterClient(w http.ResponseWriter, r *http.Request) {
-	var req auth.CreateClientDTO
+	var req auth.RegisterClientDTO
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, domain.ErrValidation)
 		return
 	}
-	cl, err := h.svc.CreateClient(r.Context(), req)
+	res, err := h.svc.RegisterClient(r.Context(), req)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, cl)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"client":        res.Client,
+		"access_token":  res.Tokens.AccessToken,
+		"refresh_token": res.Tokens.RefreshToken,
+		"token_type":    res.Tokens.TokenType,
+	})
 }
 
 func (h *AuthHandlers) LoginClient(w http.ResponseWriter, r *http.Request) {

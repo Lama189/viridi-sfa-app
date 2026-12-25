@@ -235,6 +235,21 @@ func (r *memOrderRepo) ExistsByCreator(_ context.Context, creatorID uuid.UUID) (
 	return r.creators[creatorID], nil
 }
 
+type memPointRepo struct {
+	uow.RetailPointRepository
+	byID map[uuid.UUID]*domain.RetailPoint
+}
+
+func (r *memPointRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.RetailPoint, error) {
+	return r.byID[id], nil
+}
+
+func (f *fakeUOW) addRetailPoint(active bool) uuid.UUID {
+	id := uuid.New()
+	f.points.byID[id] = &domain.RetailPoint{ID: id, IsActive: active}
+	return id
+}
+
 type fakeUOW struct {
 	uow.UnitOfWork
 	emps    *memEmpRepo
@@ -243,6 +258,7 @@ type fakeUOW struct {
 	invites *memInviteRepo
 	members *memMemberRepo
 	orders  *memOrderRepo
+	points  *memPointRepo
 }
 
 func (f *fakeUOW) Employees() uow.EmployeeRepository             { return f.emps }
@@ -253,6 +269,8 @@ func (f *fakeUOW) Orders() uow.OrderRepository                   { return f.orde
 func (f *fakeUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 	return f.members
 }
+
+func (f *fakeUOW) RetailPoints() uow.RetailPointRepository { return f.points }
 
 type fakeMgr struct{ u *fakeUOW }
 
@@ -271,6 +289,7 @@ func newTestAuthService() (*Service, *fakeUOW, *memAuthCache, *security.Utils) {
 		clients: &memClientRepo{byID: map[uuid.UUID]*domain.Client{}, byPhone: map[string]*domain.Client{}, byTG: map[int64]*domain.Client{}},
 		invites: &memInviteRepo{byHash: map[string]*domain.ClientInviteCode{}},
 		members: &memMemberRepo{},
+		points:  &memPointRepo{byID: map[uuid.UUID]*domain.RetailPoint{}},
 		orders:  &memOrderRepo{creators: map[uuid.UUID]bool{}},
 	}
 	cache := newMemAuthCache()
@@ -361,16 +380,10 @@ func TestClientJoinByInviteAndTelegramLookup(t *testing.T) {
 	ctx := context.Background()
 
 	tgID := int64(777888)
-	cl, err := svc.CreateClient(ctx, CreateClientDTO{
-		Phone:          "+998909998877",
-		FullName:       "TG Client",
-		TelegramChatID: &tgID,
-	})
-	if err != nil {
-		t.Fatalf("create client failed: %v", err)
-	}
+	cl := domain.NewClient("+998909998877", "TG Client", nil, &tgID)
+	_ = u.clients.Add(ctx, cl)
 
-	rpID := uuid.New()
+	rpID := u.addRetailPoint(true)
 	rawCode := "123456"
 	hash := sec.HashInviteCode(rawCode)
 	u.invites.byHash[hash] = domain.NewClientInviteCode(rpID, hash, rawCode, uuid.New(), nil, time.Now().UTC())
@@ -393,10 +406,8 @@ func TestDeleteClientWithOrdersIsRejected(t *testing.T) {
 	svc, u, _, _ := newTestAuthService()
 	ctx := context.Background()
 
-	cl, err := svc.CreateClient(ctx, CreateClientDTO{Phone: "+998909998800", FullName: "Buyer"})
-	if err != nil {
-		t.Fatalf("create client failed: %v", err)
-	}
+	cl := domain.NewClient("+998909998800", "Buyer", nil, nil)
+	_ = u.clients.Add(ctx, cl)
 
 	u.orders.creators[cl.ID] = true
 	if err := svc.DeleteClient(ctx, cl.ID); !errors.Is(err, domain.ErrClientHasOrders) {

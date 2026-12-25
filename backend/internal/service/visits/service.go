@@ -517,6 +517,10 @@ func (s *Service) GenerateRoutes(ctx context.Context, start domain.RouteGenerati
 }
 
 func (s *Service) ClearRoutes(ctx context.Context, fromDate *time.Time) error {
+	if fromDate == nil {
+		today := time.Now().UTC().Truncate(24 * time.Hour)
+		fromDate = &today
+	}
 	return s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		rps, err := u.RetailPoints().ListAll(ctx, true)
 		if err != nil {

@@ -38,6 +38,9 @@ func (r *httpOrderRepo) Add(_ context.Context, o *domain.Order) error {
 	r.added = append(r.added, o)
 	return nil
 }
+func (r *httpOrderRepo) List(_ context.Context, _ []domain.OrderStatus, _, _ int) ([]*domain.Order, error) {
+	return nil, nil
+}
 func (r *httpOrderRepo) ExistsByCreator(_ context.Context, _ uuid.UUID) (bool, error) {
 	return r.hasOrders, nil
 }

@@ -350,9 +350,12 @@ func (h *VisitHandlers) GenerateRoutes(w http.ResponseWriter, r *http.Request) {
 func (h *VisitHandlers) ClearRoutes(w http.ResponseWriter, r *http.Request) {
 	var fromDate *time.Time
 	if s := r.URL.Query().Get("from_date"); s != "" {
-		if t, err := time.Parse("2006-01-02", s); err == nil {
-			fromDate = &t
+		t, err := time.Parse("2006-01-02", s)
+		if err != nil {
+			writeError(w, fmt.Errorf("%w: from_date must be YYYY-MM-DD", domain.ErrValidation))
+			return
 		}
+		fromDate = &t
 	}
 	if err := h.visitsSvc.ClearRoutes(r.Context(), fromDate); err != nil {
 		writeError(w, err)
@@ -448,6 +451,9 @@ func (h *VisitHandlers) DailyReport(w http.ResponseWriter, r *http.Request) {
 		if id, err := uuid.Parse(s); err == nil {
 			agentID = &id
 		}
+	}
+	if emp := getEmployee(r.Context()); emp.Role == domain.EmployeeRoleAgent {
+		agentID = &emp.ID
 	}
 	now := time.Now().UTC()
 	dateFrom := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)

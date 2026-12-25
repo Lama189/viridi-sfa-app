@@ -69,11 +69,16 @@ func (r *httpMemberRepo) GetByClientID(_ context.Context, _ uuid.UUID) ([]*domai
 
 type httpRPRepo struct {
 	uow.RetailPointRepository
-	items []*domain.RetailPoint
+	items   []*domain.RetailPoint
+	deleted []uuid.UUID
 }
 
 func (r *httpRPRepo) ListAll(_ context.Context, _ bool) ([]*domain.RetailPoint, error) {
 	return r.items, nil
+}
+func (r *httpRPRepo) Delete(_ context.Context, id uuid.UUID) error {
+	r.deleted = append(r.deleted, id)
+	return nil
 }
 func (r *httpRPRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.RetailPoint, error) {
 	for _, rp := range r.items {
@@ -113,6 +118,8 @@ func (r *httpRuleRepo) ListByRetailPoints(_ context.Context, _ []uuid.UUID) ([]*
 type httpRouterUOW struct {
 	uow.UnitOfWork
 	visits     *httpVisitRepo
+	plans      *httpVisitPlanRepo
+	reports    *httpSalesReportRepo
 	emps       *httpEmpRepo
 	clients    *httpClientRepo
 	members    *httpMemberRepo
@@ -137,6 +144,11 @@ func (u *httpRouterUOW) Products() uow.ProductRepository         { return &httpO
 func (u *httpRouterUOW) Orders() uow.OrderRepository             { return u.orders }
 func (u *httpRouterUOW) Outbox() uow.OutboxRepository            { return &httpOrderOutboxRepo{} }
 func (u *httpRouterUOW) Visits() uow.VisitRepository             { return u.visits }
+func (u *httpRouterUOW) VisitPlans() uow.VisitPlanRepository     { return u.plans }
+func (u *httpRouterUOW) SalesReports() uow.SalesReportRepository { return u.reports }
+func (u *httpRouterUOW) RetailPointAssignments() uow.RetailPointAssignmentRepository {
+	return &httpAssignmentRepo{}
+}
 func (u *httpRouterUOW) VisitScheduleRules() uow.VisitScheduleRuleRepository {
 	return u.rules
 }
@@ -161,6 +173,8 @@ func newTestRouter() (http.Handler, *httpRouterUOW, *security.Utils) {
 	cl := domain.NewClient("+998901112233", "TG User", nil, &tgID)
 	u := &httpRouterUOW{
 		visits:  &httpVisitRepo{},
+		plans:   &httpVisitPlanRepo{},
+		reports: &httpSalesReportRepo{},
 		emps:    &httpEmpRepo{items: map[uuid.UUID]*domain.Employee{}, phone: map[string]*domain.Employee{}},
 		clients: &httpClientRepo{items: map[uuid.UUID]*domain.Client{cl.ID: cl}, byTG: map[int64]*domain.Client{tgID: cl}},
 		members: &httpMemberRepo{},

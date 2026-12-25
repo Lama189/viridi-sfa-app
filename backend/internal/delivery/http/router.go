@@ -182,7 +182,7 @@ func NewRouter(d RouterDeps) http.Handler {
 		r.Get("/{retail_point_id}", retH.GetRetailPoint)
 		r.Get("/{retail_point_id}/details", retH.GetRetailPointDetails)
 		r.Patch("/{retail_point_id}", retH.UpdateRetailPoint)
-		r.Delete("/{retail_point_id}", retH.DeleteRetailPoint)
+		r.With(adminOnly).Delete("/{retail_point_id}", retH.DeleteRetailPoint)
 		r.Post("/{retail_point_id}/assign-agent", retH.AssignEmployee)
 		r.Get("/{retail_point_id}/code", retH.GetInviteCode)
 		r.Post("/{retail_point_id}/code/regenerate", retH.RegenerateInviteCode)

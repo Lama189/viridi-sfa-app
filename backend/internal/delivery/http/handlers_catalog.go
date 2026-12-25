@@ -1,8 +1,10 @@
 package http
 
 import (
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/catalog"
@@ -114,8 +116,19 @@ func (h *CatalogHandlers) CreateWarehouse(w http.ResponseWriter, r *http.Request
 }
 
 func (h *CatalogHandlers) ListWarehouses(w http.ResponseWriter, r *http.Request) {
-	onlyActive := r.URL.Query().Get("only_active") != "false"
-	list, err := h.svc.ListWarehouses(r.Context(), onlyActive)
+	active := true
+	isActive := &active
+	if raw := r.URL.Query().Get("is_active"); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, fmt.Errorf("%w: is_active must be true or false", domain.ErrValidation))
+			return
+		}
+		isActive = &v
+	} else if r.URL.Query().Get("only_active") == "false" {
+		isActive = nil
+	}
+	list, err := h.svc.ListWarehouses(r.Context(), isActive)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -346,18 +359,22 @@ func (h *CatalogHandlers) GetStocksByWarehouse(w http.ResponseWriter, r *http.Re
 }
 
 func (h *CatalogHandlers) ListStockTransactions(w http.ResponseWriter, r *http.Request) {
-	var whID, prodID *uuid.UUID
-	if s := r.URL.Query().Get("warehouse_id"); s != "" {
-		if id, err := uuid.Parse(s); err == nil {
-			whID = &id
-		}
+	whID, err := parseUUIDQuery(r, "warehouse_id")
+	if err != nil {
+		writeError(w, err)
+		return
 	}
-	if s := r.URL.Query().Get("product_id"); s != "" {
-		if id, err := uuid.Parse(s); err == nil {
-			prodID = &id
-		}
+	prodID, err := parseUUIDQuery(r, "product_id")
+	if err != nil {
+		writeError(w, err)
+		return
 	}
-	list, err := h.svc.ListStockTransactions(r.Context(), whID, prodID)
+	refID, err := parseUUIDQuery(r, "reference_id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := h.svc.ListStockTransactions(r.Context(), whID, prodID, refID)
 	if err != nil {
 		writeError(w, err)
 		return

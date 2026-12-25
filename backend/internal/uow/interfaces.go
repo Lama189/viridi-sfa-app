@@ -105,7 +105,7 @@ type WarehouseRepository interface {
 	Add(ctx context.Context, warehouse *domain.Warehouse) error
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Warehouse, error)
 	ExistsByName(ctx context.Context, name string) (bool, error)
-	ListAll(ctx context.Context, onlyActive bool) ([]*domain.Warehouse, error)
+	List(ctx context.Context, isActive *bool) ([]*domain.Warehouse, error)
 	Update(ctx context.Context, warehouse *domain.Warehouse) error
 	Delete(ctx context.Context, id uuid.UUID) error
 }

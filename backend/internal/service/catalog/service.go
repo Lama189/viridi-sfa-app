@@ -171,10 +171,10 @@ func (s *Service) GetWarehouse(ctx context.Context, id uuid.UUID) (*WarehouseOut
 	return toOutputWarehouseDTO(res), err
 }
 
-func (s *Service) ListWarehouses(ctx context.Context, onlyActive bool) ([]*WarehouseOutputDTO, error) {
+func (s *Service) ListWarehouses(ctx context.Context, isActive *bool) ([]*WarehouseOutputDTO, error) {
 	var res []*domain.Warehouse
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		list, err := u.Warehouses().ListAll(ctx, onlyActive)
+		list, err := u.Warehouses().List(ctx, isActive)
 		if err != nil {
 			return err
 		}
@@ -608,16 +608,21 @@ func (s *Service) applyBatchOp(
 	return nil
 }
 
-func (s *Service) ListStockTransactions(ctx context.Context, warehouseID, productID *uuid.UUID) ([]*StockTransactionOutputDTO, error) {
+func (s *Service) ListStockTransactions(ctx context.Context, warehouseID, productID, referenceID *uuid.UUID) ([]*StockTransactionOutputDTO, error) {
 	var res []*domain.StockTransaction
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		if warehouseID != nil {
-			list, err := u.StockTransactions().ListByWarehouse(ctx, *warehouseID)
+		if referenceID != nil {
+			list, err := u.StockTransactions().ListByReference(ctx, *referenceID)
 			res = list
 			return err
 		}
 		if productID != nil {
 			list, err := u.StockTransactions().ListByProduct(ctx, *productID)
+			res = list
+			return err
+		}
+		if warehouseID != nil {
+			list, err := u.StockTransactions().ListByWarehouse(ctx, *warehouseID)
 			res = list
 			return err
 		}

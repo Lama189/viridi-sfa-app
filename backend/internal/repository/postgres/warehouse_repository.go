@@ -47,14 +47,16 @@ func (r *WarehouseRepository) ExistsByName(ctx context.Context, name string) (bo
 	return exists, nil
 }
 
-func (r *WarehouseRepository) ListAll(ctx context.Context, onlyActive bool) ([]*domain.Warehouse, error) {
+func (r *WarehouseRepository) List(ctx context.Context, isActive *bool) ([]*domain.Warehouse, error) {
 	q := `SELECT id, name, address, is_active FROM warehouses`
-	if onlyActive {
-		q += ` WHERE is_active = TRUE`
+	var args []any
+	if isActive != nil {
+		q += ` WHERE is_active = $1`
+		args = append(args, *isActive)
 	}
 	q += ` ORDER BY name ASC`
 
-	rows, err := r.db.Query(ctx, q)
+	rows, err := r.db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list warehouses: %w", err)
 	}

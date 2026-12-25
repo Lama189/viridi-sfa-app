@@ -3,7 +3,9 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/go-chi/chi/v5"
@@ -21,6 +23,35 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func decodeJSON(r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
 	return dec.Decode(dst)
+}
+
+func parseUUIDQuery(r *http.Request, name string) (*uuid.UUID, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s must be a UUID", domain.ErrValidation, name)
+	}
+	return &id, nil
+}
+
+func parsePagination(r *http.Request) (limit, offset int, err error) {
+	limit = 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		limit, err = strconv.Atoi(raw)
+		if err != nil || limit < 1 || limit > 200 {
+			return 0, 0, fmt.Errorf("%w: limit must be between 1 and 200", domain.ErrValidation)
+		}
+	}
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		offset, err = strconv.Atoi(raw)
+		if err != nil || offset < 0 {
+			return 0, 0, fmt.Errorf("%w: offset must not be negative", domain.ErrValidation)
+		}
+	}
+	return limit, offset, nil
 }
 
 func parseUUIDParam(r *http.Request, name string) (uuid.UUID, error) {

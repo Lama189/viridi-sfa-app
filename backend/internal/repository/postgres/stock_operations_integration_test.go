@@ -72,7 +72,7 @@ func TestIntegrationStockOperationResponses(t *testing.T) {
 		}
 	}
 
-	txs, err := svc.ListStockTransactions(ctx, &wh.ID, nil)
+	txs, err := svc.ListStockTransactions(ctx, &wh.ID, nil, nil)
 	if err != nil || len(txs) != 3 {
 		t.Fatalf("expected 3 transactions, got %d (%v)", len(txs), err)
 	}

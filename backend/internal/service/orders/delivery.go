@@ -42,21 +42,9 @@ func (s *Service) assignToNextVisit(ctx context.Context, u uow.UnitOfWork, o *do
 	planDate := plan.PlanDate
 	o.PlannedDeliveryDate = &planDate
 
-	return u.Outbox().Add(ctx, domain.NewOutboxMessage(
-		string(domain.OrderEventPlanned),
-		domain.AggregateOrder,
-		o.ID,
-		map[string]any{
-			"event_type":       string(domain.OrderEventPlanned),
-			"order_id":         o.ID.String(),
-			"warehouse_id":     o.WarehouseID.String(),
-			"retail_point_id":  o.RetailPointID.String(),
-			"created_by_id":    o.CreatedByID.String(),
-			"planned_visit_id": plan.ID.String(),
-			"plan_date":        plan.PlanDate.Format("2006-01-02"),
-		},
-		time.Now().UTC(),
-	))
+	return u.Outbox().Add(ctx, newOrderEvent(domain.OrderEventPlanned, o, map[string]any{
+		"plan_date": plan.PlanDate.Format("2006-01-02"),
+	}))
 }
 
 func resolveDeliveryVisit(ctx context.Context, u uow.UnitOfWork, o *domain.Order, employeeID uuid.UUID, visitID *uuid.UUID) (*uuid.UUID, error) {

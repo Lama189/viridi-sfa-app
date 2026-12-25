@@ -451,7 +451,10 @@ func (s *Service) paymePerform(ctx context.Context, params map[string]any) (map[
 			domain.AggregateOrder,
 			o.ID,
 			map[string]any{
+				"event_type":      string(domain.OrderEventPaid),
 				"order_id":        o.ID.String(),
+				"warehouse_id":    o.WarehouseID.String(),
+				"created_by_id":   o.CreatedByID.String(),
 				"retail_point_id": o.RetailPointID.String(),
 				"provider":        "payme",
 				"amount_tiyin":    tx.AmountTiyin,
@@ -880,7 +883,10 @@ func (s *Service) HandleClickComplete(ctx context.Context, req ClickFormRequest)
 				domain.AggregateOrder,
 				o.ID,
 				map[string]any{
+					"event_type":      string(domain.OrderEventPaid),
 					"order_id":        o.ID.String(),
+					"warehouse_id":    o.WarehouseID.String(),
+					"created_by_id":   o.CreatedByID.String(),
 					"retail_point_id": o.RetailPointID.String(),
 					"provider":        "click",
 					"amount_tiyin":    tx.AmountTiyin,

@@ -123,18 +123,7 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 			}
 		}
 
-		msg := domain.NewOutboxMessage(
-			string(domain.OrderEventCreated),
-			domain.AggregateOrder,
-			order.ID,
-			map[string]any{
-				"order_id":        order.ID.String(),
-				"retail_point_id": order.RetailPointID.String(),
-				"warehouse_id":    order.WarehouseID.String(),
-				"total_amount":    order.TotalAmount.String(),
-			},
-			time.Now().UTC(),
-		)
+		msg := newOrderEvent(domain.OrderEventCreated, order, nil)
 		if err := u.Outbox().Add(ctx, msg); err != nil {
 			return err
 		}
@@ -314,17 +303,7 @@ func (s *Service) LoadTodayOrders(ctx context.Context, employeeID uuid.UUID) ([]
 			if err := u.Orders().Update(ctx, o); err != nil {
 				return err
 			}
-			msg := domain.NewOutboxMessage(
-				string(domain.OrderEventLoaded),
-				domain.AggregateOrder,
-				o.ID,
-				map[string]any{
-					"order_id":        o.ID.String(),
-					"retail_point_id": o.RetailPointID.String(),
-					"status":          string(o.Status),
-				},
-				time.Now().UTC(),
-			)
+			msg := newOrderEvent(domain.OrderEventLoaded, o, map[string]any{"employee_id": employeeID.String()})
 			if err := u.Outbox().Add(ctx, msg); err != nil {
 				return err
 			}
@@ -441,17 +420,11 @@ func (s *Service) TransitionOrderStatus(
 			return err
 		}
 
-		msg := domain.NewOutboxMessage(
-			string(eventType),
-			domain.AggregateOrder,
-			o.ID,
-			map[string]any{
-				"order_id":        o.ID.String(),
-				"retail_point_id": o.RetailPointID.String(),
-				"status":          string(o.Status),
-			},
-			time.Now().UTC(),
-		)
+		var extra map[string]any
+		if eventType != domain.OrderEventCancelled {
+			extra = map[string]any{"employee_id": actorID.String()}
+		}
+		msg := newOrderEvent(eventType, o, extra)
 		if err := u.Outbox().Add(ctx, msg); err != nil {
 			return err
 		}

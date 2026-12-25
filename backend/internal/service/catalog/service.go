@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	_ "image/png"
 	"log/slog"
@@ -15,7 +16,9 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/metrics"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/uow"
 	"github.com/disintegration/imaging"
+	"github.com/gen2brain/h265/heic"
 	"github.com/google/uuid"
+	_ "golang.org/x/image/webp"
 )
 
 type Service struct {
@@ -754,14 +757,22 @@ func (s *Service) GetMediaThumbnail(ctx context.Context, mediaID uuid.UUID) ([]b
 	return data, mf.ContentType, err
 }
 
+func decodeImage(data []byte) (image.Image, error) {
+	if len(data) >= 8 && string(data[4:8]) == "ftyp" {
+		return heic.Decode(bytes.NewReader(data), heic.Options{AutoRotate: true})
+	}
+	return imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
+}
+
 func processImage(data []byte, contentType string) (prepared, thumb []byte, outCT, ext string, err error) {
-	img, _, decErr := image.Decode(bytes.NewReader(data))
+	img, decErr := decodeImage(data)
 	if decErr != nil {
 		return nil, nil, "", "", fmt.Errorf("%w: unsupported or corrupted image", domain.ErrValidation)
 	}
 
 	resized := imaging.Fit(img, 1920, 1920, imaging.Lanczos)
-	thumbImg := imaging.Fit(img, 256, 256, imaging.Lanczos)
+	resized = imaging.OverlayCenter(imaging.New(resized.Bounds().Dx(), resized.Bounds().Dy(), color.White), resized, 1)
+	thumbImg := imaging.Fill(resized, 256, 256, imaging.Center, imaging.Lanczos)
 
 	var origBuf bytes.Buffer
 	if err := jpeg.Encode(&origBuf, resized, &jpeg.Options{Quality: 85}); err != nil {

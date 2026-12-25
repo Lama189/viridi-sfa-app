@@ -112,7 +112,10 @@ type fakePublisher struct {
 	published []*domain.OutboxMessage
 	fail      bool
 	failOn    uuid.UUID
+	closed    chan *amqp.Error
 }
+
+func (p *fakePublisher) Closed() <-chan *amqp.Error { return p.closed }
 
 func (p *fakePublisher) Publish(_ context.Context, msg *domain.OutboxMessage) error {
 	if p.fail || msg.ID == p.failOn {
@@ -158,6 +161,18 @@ func TestOutboxRelayProcessBatchAndRun(t *testing.T) {
 	defer cancel()
 	if err := relay.Run(ctx); err != nil {
 		t.Fatalf("relay.Run returned error: %v", err)
+	}
+}
+
+// The process has to exit so that Docker restarts it with a new connection.
+func TestOutboxRelayStopsWhenConnectionIsLost(t *testing.T) {
+	pub := &fakePublisher{closed: make(chan *amqp.Error, 1)}
+	relay := NewOutboxRelay(nil, pub, config.RelayConfig{PollInterval: time.Hour}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	pub.closed <- amqp.ErrClosed
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := relay.Run(ctx); err == nil {
+		t.Fatal("expected an error after the connection is lost")
 	}
 }
 

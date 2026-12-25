@@ -2,16 +2,19 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/config"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/uow"
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 type EventPublisher interface {
 	Publish(ctx context.Context, msg *domain.OutboxMessage) error
+	Closed() <-chan *amqp.Error
 }
 
 type OutboxRelay struct {
@@ -46,6 +49,11 @@ func (r *OutboxRelay) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			r.logger.Info("outbox relay stopping")
 			return nil
+		case reason := <-r.publisher.Closed():
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("rabbitmq publisher channel closed: %v", reason)
 		case <-ticker.C:
 			if err := r.processBatch(ctx); err != nil {
 				r.logger.Error("outbox relay batch failed", slog.Any("error", err))

@@ -12,6 +12,7 @@ import (
 
 type Publisher struct {
 	channel *amqp.Channel
+	closed  <-chan *amqp.Error
 	logger  *slog.Logger
 }
 
@@ -32,7 +33,15 @@ func NewPublisher(conn *amqp.Connection, logger *slog.Logger) (*Publisher, error
 		_ = ch.Close()
 		return nil, fmt.Errorf("declare orders exchange: %w", err)
 	}
-	return &Publisher{channel: ch, logger: logger}, nil
+	return &Publisher{
+		channel: ch,
+		closed:  ch.NotifyClose(make(chan *amqp.Error, 1)),
+		logger:  logger,
+	}, nil
+}
+
+func (p *Publisher) Closed() <-chan *amqp.Error {
+	return p.closed
 }
 
 func (p *Publisher) Close() error {

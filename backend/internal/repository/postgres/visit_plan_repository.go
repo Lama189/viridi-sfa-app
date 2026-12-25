@@ -81,6 +81,7 @@ func (r *VisitPlanRepository) FindNextPlanForRetailPoint(ctx context.Context, em
 		  AND vpi.retail_point_id = $2
 		  AND vp.plan_date >= $3::date
 		  AND vp.status = 'PLANNED'
+		  AND vpi.status = 'PENDING'
 		ORDER BY vp.plan_date ASC
 		LIMIT 1`
 	return r.scanOneWithItems(ctx, r.db.QueryRow(ctx, q, employeeID, retailPointID, fromDate))

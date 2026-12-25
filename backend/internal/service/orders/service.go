@@ -17,16 +17,18 @@ import (
 )
 
 type Service struct {
-	uowManager uow.Manager
-	stocks     *catalog.Service
-	logger     *slog.Logger
+	uowManager            uow.Manager
+	stocks                *catalog.Service
+	minDeliveryDaysOffset int
+	logger                *slog.Logger
 }
 
-func NewService(uowManager uow.Manager, stocks *catalog.Service, logger *slog.Logger) *Service {
+func NewService(uowManager uow.Manager, stocks *catalog.Service, minDeliveryDaysOffset int, logger *slog.Logger) *Service {
 	return &Service{
-		uowManager: uowManager,
-		stocks:     stocks,
-		logger:     logger,
+		uowManager:            uowManager,
+		stocks:                stocks,
+		minDeliveryDaysOffset: minDeliveryDaysOffset,
+		logger:                logger,
 	}
 }
 
@@ -360,6 +362,11 @@ func (s *Service) TransitionOrderStatus(
 			if err := o.Confirm(visitID); err != nil {
 				return err
 			}
+			if visitID == nil {
+				if err := s.assignToNextVisit(ctx, u, o); err != nil {
+					return err
+				}
+			}
 			eventType = domain.OrderEventConfirmed
 		case "start_assembly":
 			if err := o.StartAssembly(); err != nil {
@@ -382,7 +389,14 @@ func (s *Service) TransitionOrderStatus(
 			}
 			eventType = domain.OrderEventTakenByAgent
 		case "deliver":
-			if err := o.Deliver(visitID); err != nil {
+			deliveryVisitID, err := resolveDeliveryVisit(ctx, u, o, actorID, visitID)
+			if err != nil {
+				return err
+			}
+			if err := o.Deliver(deliveryVisitID); err != nil {
+				return err
+			}
+			if err := detachMismatchedPlan(ctx, u, o, deliveryVisitID); err != nil {
 				return err
 			}
 			batchItems := make([]catalog.StockBatchItemDTO, 0, len(o.Items))

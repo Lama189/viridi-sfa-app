@@ -201,6 +201,46 @@ func (r *memOrdPlanRepo) GetByEmployeeAndDate(_ context.Context, _ uuid.UUID, _ 
 	return r.plan, nil
 }
 
+func (r *memOrdPlanRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.VisitPlan, error) {
+	if r.plan != nil && r.plan.ID == id {
+		return r.plan, nil
+	}
+	return nil, nil
+}
+func (r *memOrdPlanRepo) FindNextPlanForRetailPoint(_ context.Context, empID, _ uuid.UUID, from time.Time) (*domain.VisitPlan, error) {
+	if r.plan != nil && r.plan.EmployeeID == empID && !r.plan.PlanDate.Before(from) {
+		return r.plan, nil
+	}
+	return nil, nil
+}
+
+type memOrdAssignRepo struct {
+	uow.RetailPointAssignmentRepository
+	assignment *domain.RetailPointAssignment
+}
+
+func (r *memOrdAssignRepo) GetByRetailPointID(_ context.Context, _ uuid.UUID) (*domain.RetailPointAssignment, error) {
+	return r.assignment, nil
+}
+
+type memOrdVisitRepo struct {
+	uow.VisitRepository
+	visit *domain.Visit
+}
+
+func (r *memOrdVisitRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Visit, error) {
+	if r.visit != nil && r.visit.ID == id {
+		return r.visit, nil
+	}
+	return nil, nil
+}
+func (r *memOrdVisitRepo) ListByEmployee(_ context.Context, empID uuid.UUID, _ bool, _ int) ([]*domain.Visit, error) {
+	if r.visit != nil && r.visit.EmployeeID == empID && r.visit.IsActive() {
+		return []*domain.Visit{r.visit}, nil
+	}
+	return nil, nil
+}
+
 type memOrdItemRepo struct{ uow.OrderItemRepository }
 
 func (r *memOrdItemRepo) Add(_ context.Context, _ *domain.OrderItem) error { return nil }
@@ -241,6 +281,8 @@ type fakeOrdUOW struct {
 	outbox     *memOrdOutboxRepo
 	members    *memOrdMemberRepo
 	plans      *memOrdPlanRepo
+	assigns    *memOrdAssignRepo
+	visits     *memOrdVisitRepo
 	clients    *memOrdClientRepo
 	employees  *memOrdEmployeeRepo
 }
@@ -256,6 +298,10 @@ func (f *fakeOrdUOW) Outbox() uow.OutboxRepository                      { return
 func (f *fakeOrdUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 	return f.members
 }
+func (f *fakeOrdUOW) RetailPointAssignments() uow.RetailPointAssignmentRepository {
+	return f.assigns
+}
+func (f *fakeOrdUOW) Visits() uow.VisitRepository         { return f.visits }
 func (f *fakeOrdUOW) VisitPlans() uow.VisitPlanRepository { return f.plans }
 func (f *fakeOrdUOW) Clients() uow.ClientRepository       { return f.clients }
 func (f *fakeOrdUOW) Employees() uow.EmployeeRepository   { return f.employees }
@@ -283,13 +329,15 @@ func setupOrdersTest() (*Service, *fakeOrdUOW, *domain.Warehouse, *domain.Retail
 		outbox:     &memOrdOutboxRepo{},
 		members:    &memOrdMemberRepo{allowed: true},
 		plans:      &memOrdPlanRepo{},
+		assigns:    &memOrdAssignRepo{},
+		visits:     &memOrdVisitRepo{},
 		clients:    &memOrdClientRepo{byID: map[uuid.UUID]*domain.Client{}},
 		employees:  &memOrdEmployeeRepo{byID: map[uuid.UUID]*domain.Employee{}},
 	}
 	mgr := &fakeOrdMgr{u: u}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	catSvc := catalog.NewService(mgr, nil, logger)
-	svc := NewService(mgr, catSvc, logger)
+	svc := NewService(mgr, catSvc, 1, logger)
 	return svc, u, wh, rp, prod
 }
 

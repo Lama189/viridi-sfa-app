@@ -191,7 +191,7 @@ func newTestRouter() (http.Handler, *httpRouterUOW, *security.Utils) {
 	authSvc := auth.NewService(mgr, sec, "bot-token", logger)
 	catSvc := catalog.NewService(mgr, nil, logger)
 	retSvc := retail.NewService(mgr, sec, logger)
-	ordSvc := orders.NewService(mgr, catSvc, logger)
+	ordSvc := orders.NewService(mgr, catSvc, 1, logger)
 	paySvc := payments.NewService(mgr, cfg.Payme, cfg.Click, cfg.Fiscal, nil, logger)
 	visSvc := visits.NewService(mgr, nil, retSvc, 1, logger)
 	anSvc := analytics.NewService(mgr, logger)

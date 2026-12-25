@@ -38,6 +38,15 @@ func (r *ProductRepository) GetBySKU(ctx context.Context, sku string) (*domain.P
 	return r.scanOne(r.db.QueryRow(ctx, q, sku))
 }
 
+func (r *ProductRepository) ExistsByName(ctx context.Context, name string) (bool, error) {
+	const q = `SELECT EXISTS(SELECT 1 FROM products WHERE name = $1)`
+	var exists bool
+	if err := r.db.QueryRow(ctx, q, name).Scan(&exists); err != nil {
+		return false, fmt.Errorf("exists product by name: %w", err)
+	}
+	return exists, nil
+}
+
 func (r *ProductRepository) ListBySKUs(ctx context.Context, skus []string) ([]*domain.Product, error) {
 	if len(skus) == 0 {
 		return nil, nil

@@ -85,7 +85,7 @@ func main() {
 		WithCache(authCache, cfg.Auth.RefreshTokenExpireDays)
 	catalogSvc := catalog.NewService(uowManager, minioStore, log.With("component", "catalog_service"))
 	retailSvc := retail.NewService(uowManager, sec, log.With("component", "retail_service"))
-	ordersSvc := orders.NewService(uowManager, catalogSvc, log.With("component", "orders_service"))
+	ordersSvc := orders.NewService(uowManager, catalogSvc, cfg.Business.MinDeliveryDaysOffset, log.With("component", "orders_service"))
 	clickFiscal := infraPayments.NewClickFiscalClient(cfg.Click, cfg.Fiscal, uowManager, log.With("component", "click_fiscal"))
 	paymentsSvc := payments.NewService(uowManager, cfg.Payme, cfg.Click, cfg.Fiscal, clickFiscal, log.With("component", "payments_service"))
 	visitsSvc := visits.NewService(uowManager, clusteringClient, retailSvc, cfg.Business.MinDeliveryDaysOffset, log.With("component", "visits_service"))

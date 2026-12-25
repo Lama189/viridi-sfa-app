@@ -25,9 +25,7 @@ func (h *OrderHandlers) CreateOrderByEmployee(w http.ResponseWriter, r *http.Req
 		writeError(w, domain.ErrValidation)
 		return
 	}
-	if req.CreatedByID == uuid.Nil && emp != nil {
-		req.CreatedByID = emp.ID
-	}
+	req.CreatedByID = emp.ID
 	o, err := h.svc.CreateOrder(r.Context(), req, domain.ActorEmployee)
 	if err != nil {
 		writeError(w, err)
@@ -61,11 +59,7 @@ func (h *OrderHandlers) ListOrders(w http.ResponseWriter, r *http.Request) {
 	if o, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && o >= 0 {
 		offset = o
 	}
-	var statuses []domain.OrderStatus
-	for _, s := range r.URL.Query()["status"] {
-		statuses = append(statuses, domain.OrderStatus(s))
-	}
-	list, err := h.svc.ListOrders(r.Context(), statuses, limit, offset)
+	list, err := h.svc.ListOrders(r.Context(), parseOrderStatuses(r), limit, offset)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -75,11 +69,7 @@ func (h *OrderHandlers) ListOrders(w http.ResponseWriter, r *http.Request) {
 
 func (h *OrderHandlers) ListMyClientOrders(w http.ResponseWriter, r *http.Request) {
 	cl := getClient(r.Context())
-	var statuses []domain.OrderStatus
-	for _, s := range r.URL.Query()["status"] {
-		statuses = append(statuses, domain.OrderStatus(s))
-	}
-	list, err := h.svc.ListOrdersByClient(r.Context(), cl.ID, statuses)
+	list, err := h.svc.ListOrdersByClient(r.Context(), cl.ID, parseOrderStatuses(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -93,7 +83,12 @@ func (h *OrderHandlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	o, err := h.svc.GetOrder(r.Context(), id)
+	var o *orders.OrderOutputDTO
+	if cl := getClient(r.Context()); cl != nil {
+		o, err = h.svc.GetOrderForClient(r.Context(), id, cl.ID)
+	} else {
+		o, err = h.svc.GetOrder(r.Context(), id)
+	}
 	if err != nil {
 		writeError(w, err)
 		return
@@ -151,12 +146,7 @@ func (h *OrderHandlers) MarkOrderPaid(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OrderHandlers) GetOrdersCounters(w http.ResponseWriter, r *http.Request) {
-	emp := getEmployee(r.Context())
-	var empID *uuid.UUID
-	if emp != nil {
-		empID = &emp.ID
-	}
-	counts, err := h.svc.GetCountsByStatus(r.Context(), empID)
+	counts, err := h.svc.GetCountsByStatus(r.Context())
 	if err != nil {
 		writeError(w, err)
 		return

@@ -101,6 +101,9 @@ func (s *Service) GetAuthenticatedClient(ctx context.Context, id uuid.UUID) (*do
 // --- Employees ---
 
 func (s *Service) CreateEmployee(ctx context.Context, dto CreateEmployeeDTO) (*EmployeeOutputDTO, error) {
+	if err := dto.normalize(); err != nil {
+		return nil, err
+	}
 	start := time.Now()
 	var res *domain.Employee
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -162,6 +165,9 @@ func (s *Service) ListEmployees(ctx context.Context, role *domain.EmployeeRole, 
 }
 
 func (s *Service) UpdateEmployee(ctx context.Context, id uuid.UUID, dto UpdateEmployeeDTO) (*EmployeeOutputDTO, error) {
+	if err := dto.normalize(); err != nil {
+		return nil, err
+	}
 	start := time.Now()
 	var res *domain.Employee
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -279,7 +285,11 @@ func (s *Service) RefreshEmployeeToken(ctx context.Context, refreshToken string)
 		return nil, domain.ErrUnauthorized
 	}
 	if s.cache != nil {
-		if stored, _ := s.cache.GetRefreshToken(ctx, empID); stored != "" && stored != refreshToken {
+		stored, err := s.cache.GetRefreshToken(ctx, empID)
+		if err != nil {
+			return nil, err
+		}
+		if stored != refreshToken {
 			return nil, domain.ErrUnauthorized
 		}
 	}
@@ -372,7 +382,10 @@ func (s *Service) ListDevicesByEmployee(ctx context.Context, employeeID uuid.UUI
 
 // --- Clients ---
 
-func (s *Service) CreateClient(ctx context.Context, dto CreateClientDTO) (*ClientOutputDTO, error) {
+func (s *Service) RegisterClient(ctx context.Context, dto RegisterClientDTO) (*ClientWithTokens, error) {
+	if err := dto.normalize(); err != nil {
+		return nil, err
+	}
 	var res *domain.Client
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		exists, err := u.Clients().ExistsByPhone(ctx, dto.Phone)
@@ -381,6 +394,16 @@ func (s *Service) CreateClient(ctx context.Context, dto CreateClientDTO) (*Clien
 		}
 		if exists {
 			return fmt.Errorf("%w: client with phone '%s' already exists", domain.ErrUserAlreadyExists, dto.Phone)
+		}
+
+		if dto.TelegramChatID != nil {
+			linked, err := u.Clients().GetByTelegramChatID(ctx, *dto.TelegramChatID)
+			if err != nil {
+				return err
+			}
+			if linked != nil {
+				return fmt.Errorf("%w: client with this telegram account already exists", domain.ErrUserAlreadyExists)
+			}
 		}
 
 		var passHash *string
@@ -396,10 +419,55 @@ func (s *Service) CreateClient(ctx context.Context, dto CreateClientDTO) (*Clien
 		if err := u.Clients().Add(ctx, c); err != nil {
 			return err
 		}
+		if err := s.joinRetailPoint(ctx, u, c.ID, dto.InviteCode); err != nil {
+			return err
+		}
 		res = c
 		return nil
 	})
-	return toOutputClientDTO(res), err
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := s.issueClientTokens(ctx, res)
+	if err != nil {
+		return nil, err
+	}
+	return &ClientWithTokens{Client: toOutputClientDTO(res), Tokens: tokens}, nil
+}
+
+func (s *Service) joinRetailPoint(ctx context.Context, u uow.UnitOfWork, clientID uuid.UUID, inviteCode string) error {
+	invite, err := u.InviteCodes().GetByCodeHash(ctx, s.sec.HashInviteCode(inviteCode))
+	if err != nil {
+		return err
+	}
+	if invite == nil {
+		return domain.ErrInvalidInviteCode
+	}
+	if err := invite.Activate(clientID, time.Now().UTC()); err != nil {
+		return err
+	}
+	point, err := u.RetailPoints().GetByID(ctx, invite.RetailPointID)
+	if err != nil {
+		return err
+	}
+	if point == nil {
+		return domain.ErrRetailPointNotFound
+	}
+	if !point.IsActive {
+		return domain.ErrRetailPointInactive
+	}
+	if err := u.InviteCodes().Update(ctx, invite); err != nil {
+		return err
+	}
+
+	exists, err := u.RetailPointMembers().Exists(ctx, invite.RetailPointID, clientID)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return domain.ErrMembershipAlreadyExists
+	}
+	return u.RetailPointMembers().Add(ctx, domain.NewRetailPointMember(invite.RetailPointID, clientID))
 }
 
 func (s *Service) GetClient(ctx context.Context, id uuid.UUID) (*ClientOutputDTO, error) {
@@ -479,29 +547,7 @@ func (s *Service) JoinByInvite(ctx context.Context, inviteCode string, telegramC
 			return domain.ErrUserNotActive
 		}
 
-		hash := s.sec.HashInviteCode(inviteCode)
-		invite, err := u.InviteCodes().GetByCodeHash(ctx, hash)
-		if err != nil {
-			return err
-		}
-		if invite == nil {
-			return domain.ErrInvalidInviteCode
-		}
-		if err := invite.Activate(c.ID, time.Now().UTC()); err != nil {
-			return err
-		}
-		if err := u.InviteCodes().Update(ctx, invite); err != nil {
-			return err
-		}
-
-		exists, err := u.RetailPointMembers().Exists(ctx, invite.RetailPointID, c.ID)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return domain.ErrMembershipAlreadyExists
-		}
-		if err := u.RetailPointMembers().Add(ctx, domain.NewRetailPointMember(invite.RetailPointID, c.ID)); err != nil {
+		if err := s.joinRetailPoint(ctx, u, c.ID, inviteCode); err != nil {
 			return err
 		}
 
@@ -535,6 +581,9 @@ func (s *Service) ListClients(ctx context.Context, onlyActive bool) ([]*ClientOu
 }
 
 func (s *Service) UpdateClient(ctx context.Context, id uuid.UUID, dto UpdateClientDTO) (*ClientOutputDTO, error) {
+	if err := dto.normalize(); err != nil {
+		return nil, err
+	}
 	var res *domain.Client
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		c, err := u.Clients().GetByID(ctx, id)
@@ -544,7 +593,14 @@ func (s *Service) UpdateClient(ctx context.Context, id uuid.UUID, dto UpdateClie
 		if c == nil {
 			return domain.ErrUserNotFound
 		}
-		if dto.Phone != nil {
+		if dto.Phone != nil && *dto.Phone != c.Phone {
+			exists, err := u.Clients().ExistsByPhone(ctx, *dto.Phone)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return fmt.Errorf("%w: phone '%s' is already in use", domain.ErrUserAlreadyExists, *dto.Phone)
+			}
 			c.Phone = *dto.Phone
 		}
 		if dto.FullName != nil {
@@ -587,6 +643,13 @@ func (s *Service) DeleteClient(ctx context.Context, id uuid.UUID) error {
 		}
 		if c == nil {
 			return domain.ErrUserNotFound
+		}
+		hasOrders, err := u.Orders().ExistsByCreator(ctx, id)
+		if err != nil {
+			return err
+		}
+		if hasOrders {
+			return domain.ErrClientHasOrders
 		}
 		return u.Clients().Delete(ctx, id)
 	})
@@ -670,7 +733,11 @@ func (s *Service) RefreshClientToken(ctx context.Context, refreshToken string) (
 		return nil, domain.ErrUnauthorized
 	}
 	if s.cache != nil {
-		if stored, _ := s.cache.GetRefreshToken(ctx, clientID); stored != "" && stored != refreshToken {
+		stored, err := s.cache.GetRefreshToken(ctx, clientID)
+		if err != nil {
+			return nil, err
+		}
+		if stored != refreshToken {
 			return nil, domain.ErrUnauthorized
 		}
 	}

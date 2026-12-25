@@ -11,6 +11,8 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/service/visits"
 )
 
+const misfireGraceTime = time.Hour
+
 type RouteScheduler struct {
 	visitsSvc *visits.Service
 	cfg       config.SchedulerConfig
@@ -36,25 +38,33 @@ func (s *RouteScheduler) Run(ctx context.Context) error {
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
-	var lastRunDate string
+	var lastRun time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			s.logger.Info("route scheduler stopping")
 			return nil
 		case now := <-ticker.C:
-			dateKey := now.Format("2006-01-02")
-			if now.Weekday() == targetWeekday && now.Hour() == s.cfg.Hour && now.Minute() == s.cfg.Minute && lastRunDate != dateKey {
-				lastRunDate = dateKey
-				s.logger.Info("running scheduled route generation")
-				if err := s.visitsSvc.GenerateRoutes(ctx, domain.RouteStartNextWeek); err != nil {
-					s.logger.Error("scheduled route generation failed", slog.Any("error", err))
-				} else {
-					s.logger.Info("scheduled route generation completed")
-				}
+			slot, due := s.dueSlot(now, targetWeekday)
+			if !due || slot.Equal(lastRun) {
+				continue
 			}
+			s.logger.Info("running scheduled route generation")
+			if err := s.visitsSvc.GenerateRoutes(ctx, domain.RouteStartNextWeek); err != nil {
+				s.logger.Error("scheduled route generation failed", slog.Any("error", err))
+				continue
+			}
+			lastRun = slot
+			s.logger.Info("scheduled route generation completed")
 		}
 	}
+}
+
+func (s *RouteScheduler) dueSlot(now time.Time, weekday time.Weekday) (time.Time, bool) {
+	day := domain.BusinessDay(now)
+	slot := day.Add(time.Duration(s.cfg.Hour)*time.Hour + time.Duration(s.cfg.Minute)*time.Minute)
+	late := now.Sub(slot)
+	return slot, day.Weekday() == weekday && late >= 0 && late < misfireGraceTime
 }
 
 func parseWeekday(s string) time.Weekday {

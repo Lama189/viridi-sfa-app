@@ -102,13 +102,17 @@ func TestIntegrationCatalogStocksAndAdvisoryLockRepos(t *testing.T) {
 	cat := domain.NewCategory("Beverages")
 	wh := domain.NewWarehouse("Main WH", nil)
 	sku := "INT-SKU-01"
-	media := domain.NewMediaFile("products", "a.jpg", "image/jpeg", 123, uuid.New(), nil, nil)
+	emp := domain.NewEmployee("+998901000005", "hash", "Admin", domain.EmployeeRoleAdmin)
+	media := domain.NewMediaFile("products", "a.jpg", "image/jpeg", 123, emp.ID, nil, nil)
 	prod := domain.NewProduct(cat.ID, "Juice", decimal.NewFromInt(15000), &sku, &media.ID, decimal.NewFromFloat(0.5), decimal.NewFromFloat(1.0), 12)
 	st, _ := domain.NewStock(wh.ID, prod.ID, 50, 0)
 	refID := uuid.New()
 	tx := domain.NewStockTransaction(wh.ID, prod.ID, 50, domain.StockTxReceipt, domain.StockRefReceipt, refID, domain.ActorSystem, nil)
 
 	err := mgr.Do(ctx, func(u uow.UnitOfWork) error {
+		if err := u.Employees().Add(ctx, emp); err != nil {
+			return err
+		}
 		if err := u.MediaObjects().Add(ctx, media); err != nil {
 			return err
 		}
@@ -178,6 +182,9 @@ func TestIntegrationRetailOrdersPaymentsVisitsRepos(t *testing.T) {
 	item, _ := domain.NewOrderItem(ord.ID, prod.ID, 3, prod.Price, decimal.Zero)
 	_ = ord.AddItem(item)
 
+	clientOrd := domain.NewOrder(wh.ID, cl.ID, rp.ID, nil)
+	clientOrd.Status = domain.OrderStatusConfirmed
+
 	payTx := domain.NewPaymentTransaction(ord.ID, domain.PaymentProviderPayme, "ext-1", 1500000, domain.PaymeStateCreated, time.Now().UnixMilli())
 	outMsg := domain.NewOutboxMessage("order.created", domain.AggregateOrder, ord.ID, map[string]any{"order_id": ord.ID.String()}, time.Now().UTC())
 	notif := domain.NewNotification(emp.ID, "Order", "New order", "order.created", nil)
@@ -202,6 +209,7 @@ func TestIntegrationRetailOrdersPaymentsVisitsRepos(t *testing.T) {
 			func() error { return u.Warehouses().Add(ctx, wh) },
 			func() error { return u.Products().Add(ctx, prod) },
 			func() error { return u.Orders().Add(ctx, ord) },
+			func() error { return u.Orders().Add(ctx, clientOrd) },
 			func() error { return u.OrderItems().Add(ctx, item) },
 			func() error { return u.Payments().Add(ctx, payTx) },
 			func() error { return u.Outbox().Add(ctx, outMsg) },
@@ -229,8 +237,21 @@ func TestIntegrationRetailOrdersPaymentsVisitsRepos(t *testing.T) {
 		}
 		if hydrated, err := u.Orders().GetByIDHydrated(ctx, ord.ID); err != nil || hydrated == nil || len(hydrated.Items) != 1 {
 			t.Fatalf("GetByIDHydrated failed: %+v err=%v", hydrated, err)
+		} else if hydrated.CreatedBy == nil || hydrated.CreatedBy.ID != emp.ID || hydrated.CreatedBy.FullName != emp.FullName {
+			t.Fatalf("expected employee as order creator, got %+v", hydrated.CreatedBy)
 		}
-		if counts, err := u.Orders().GetCountsByStatus(ctx, &emp.ID); err != nil || counts[domain.OrderStatusPending] != 1 {
+		if hydrated, err := u.Orders().GetByIDHydrated(ctx, clientOrd.ID); err != nil || hydrated == nil {
+			t.Fatalf("GetByIDHydrated for client order failed: %+v err=%v", hydrated, err)
+		} else if hydrated.CreatedBy == nil || hydrated.CreatedBy.ID != cl.ID || hydrated.CreatedBy.FullName != cl.FullName {
+			t.Fatalf("expected client as order creator, got %+v", hydrated.CreatedBy)
+		}
+		if exists, err := u.Orders().ExistsByCreator(ctx, cl.ID); err != nil || !exists {
+			t.Fatalf("ExistsByCreator for client with orders: got %v err=%v", exists, err)
+		}
+		if exists, err := u.Orders().ExistsByCreator(ctx, uuid.New()); err != nil || exists {
+			t.Fatalf("ExistsByCreator for unknown creator: got %v err=%v", exists, err)
+		}
+		if counts, err := u.Orders().GetCountsByStatus(ctx); err != nil || counts[domain.OrderStatusPending] != 1 {
 			t.Fatalf("GetCountsByStatus failed: %+v err=%v", counts, err)
 		}
 		if gotPay, err := u.Payments().GetByProviderExternalIDForUpdate(ctx, domain.PaymentProviderPayme, "ext-1"); err != nil || gotPay == nil {

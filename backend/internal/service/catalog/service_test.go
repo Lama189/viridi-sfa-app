@@ -160,6 +160,15 @@ func (r *memTxRepo) Add(_ context.Context, tx *domain.StockTransaction) error {
 func (r *memTxRepo) List(_ context.Context, _ *uuid.UUID, _ *uuid.UUID, _ *uuid.UUID) ([]*domain.StockTransaction, error) {
 	return r.items, nil
 }
+func (r *memTxRepo) ListByProduct(_ context.Context, prodID uuid.UUID) ([]*domain.StockTransaction, error) {
+	var out []*domain.StockTransaction
+	for _, tx := range r.items {
+		if tx.ProductID == prodID {
+			out = append(out, tx)
+		}
+	}
+	return out, nil
+}
 func (r *memTxRepo) ListByWarehouse(_ context.Context, whID uuid.UUID) ([]*domain.StockTransaction, error) {
 	var out []*domain.StockTransaction
 	for _, tx := range r.items {
@@ -264,7 +273,7 @@ func TestCatalogAndStockServiceLifecycle(t *testing.T) {
 		t.Fatalf("adjust failed: %v", err)
 	}
 
-	txs, err := svc.ListStockTransactions(ctx, &wh.ID, &prod.ID)
+	txs, err := svc.ListStockTransactions(ctx, &wh.ID, &prod.ID, nil)
 	if err != nil || len(txs) != 3 {
 		t.Fatalf("expected 3 stock transactions, got %d err=%v", len(txs), err)
 	}

@@ -61,6 +61,11 @@ func (r *httpClientRepo) GetByTelegramChatID(_ context.Context, chatID int64) (*
 
 type httpMemberRepo struct {
 	uow.RetailPointMemberRepository
+	isMember bool
+}
+
+func (r *httpMemberRepo) Exists(_ context.Context, _, _ uuid.UUID) (bool, error) {
+	return r.isMember, nil
 }
 
 func (r *httpMemberRepo) GetByClientID(_ context.Context, _ uuid.UUID) ([]*domain.RetailPointMember, error) {
@@ -69,11 +74,36 @@ func (r *httpMemberRepo) GetByClientID(_ context.Context, _ uuid.UUID) ([]*domai
 
 type httpRPRepo struct {
 	uow.RetailPointRepository
-	items []*domain.RetailPoint
+	items           []*domain.RetailPoint
+	deleted         []uuid.UUID
+	debtorsEmployee *uuid.UUID
+	limit, offset   int
+}
+
+func (r *httpRPRepo) ListDebtors(_ context.Context, employeeID *uuid.UUID, _, _ int) ([]*uow.RetailPointDebtor, error) {
+	r.debtorsEmployee = employeeID
+	return nil, nil
+}
+
+func (r *httpRPRepo) ListPaginated(_ context.Context, _ bool, limit, offset int) ([]*domain.RetailPoint, error) {
+	r.limit, r.offset = limit, offset
+	return r.items, nil
 }
 
 func (r *httpRPRepo) ListAll(_ context.Context, _ bool) ([]*domain.RetailPoint, error) {
 	return r.items, nil
+}
+func (r *httpRPRepo) Delete(_ context.Context, id uuid.UUID) error {
+	r.deleted = append(r.deleted, id)
+	return nil
+}
+func (r *httpRPRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.RetailPoint, error) {
+	for _, rp := range r.items {
+		if rp.ID == id {
+			return rp, nil
+		}
+	}
+	return nil, nil
 }
 func (r *httpRPRepo) ListByEmployeeAndPlanDate(_ context.Context, _ uuid.UUID, _ time.Time, _ bool) ([]*domain.RetailPoint, error) {
 	return r.items, nil
@@ -104,13 +134,18 @@ func (r *httpRuleRepo) ListByRetailPoints(_ context.Context, _ []uuid.UUID) ([]*
 
 type httpRouterUOW struct {
 	uow.UnitOfWork
-	emps    *httpEmpRepo
-	clients *httpClientRepo
-	members *httpMemberRepo
-	rps     *httpRPRepo
-	cats    *httpCatRepo
-	pays    *httpPayRepo
-	rules   *httpRuleRepo
+	visits     *httpVisitRepo
+	plans      *httpVisitPlanRepo
+	reports    *httpSalesReportRepo
+	emps       *httpEmpRepo
+	clients    *httpClientRepo
+	members    *httpMemberRepo
+	rps        *httpRPRepo
+	cats       *httpCatRepo
+	pays       *httpPayRepo
+	rules      *httpRuleRepo
+	warehouses *httpOrderWarehouseRepo
+	orders     *httpOrderRepo
 }
 
 func (u *httpRouterUOW) Employees() uow.EmployeeRepository { return u.emps }
@@ -121,6 +156,16 @@ func (u *httpRouterUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 func (u *httpRouterUOW) RetailPoints() uow.RetailPointRepository { return u.rps }
 func (u *httpRouterUOW) Categories() uow.CategoryRepository      { return u.cats }
 func (u *httpRouterUOW) Payments() uow.PaymentRepository         { return u.pays }
+func (u *httpRouterUOW) Warehouses() uow.WarehouseRepository     { return u.warehouses }
+func (u *httpRouterUOW) Products() uow.ProductRepository         { return &httpOrderProductRepo{} }
+func (u *httpRouterUOW) Orders() uow.OrderRepository             { return u.orders }
+func (u *httpRouterUOW) Outbox() uow.OutboxRepository            { return &httpOrderOutboxRepo{} }
+func (u *httpRouterUOW) Visits() uow.VisitRepository             { return u.visits }
+func (u *httpRouterUOW) VisitPlans() uow.VisitPlanRepository     { return u.plans }
+func (u *httpRouterUOW) SalesReports() uow.SalesReportRepository { return u.reports }
+func (u *httpRouterUOW) RetailPointAssignments() uow.RetailPointAssignmentRepository {
+	return &httpAssignmentRepo{}
+}
 func (u *httpRouterUOW) VisitScheduleRules() uow.VisitScheduleRuleRepository {
 	return u.rules
 }
@@ -144,6 +189,9 @@ func newTestRouter() (http.Handler, *httpRouterUOW, *security.Utils) {
 	tgID := int64(999111)
 	cl := domain.NewClient("+998901112233", "TG User", nil, &tgID)
 	u := &httpRouterUOW{
+		visits:  &httpVisitRepo{},
+		plans:   &httpVisitPlanRepo{},
+		reports: &httpSalesReportRepo{},
 		emps:    &httpEmpRepo{items: map[uuid.UUID]*domain.Employee{}, phone: map[string]*domain.Employee{}},
 		clients: &httpClientRepo{items: map[uuid.UUID]*domain.Client{cl.ID: cl}, byTG: map[int64]*domain.Client{tgID: cl}},
 		members: &httpMemberRepo{},
@@ -151,6 +199,7 @@ func newTestRouter() (http.Handler, *httpRouterUOW, *security.Utils) {
 		cats:    &httpCatRepo{items: []*domain.Category{domain.NewCategory("Beverages")}},
 		pays:    &httpPayRepo{},
 		rules:   &httpRuleRepo{},
+		orders:  &httpOrderRepo{},
 	}
 	mgr := &httpRouterMgr{u: u}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -159,7 +208,7 @@ func newTestRouter() (http.Handler, *httpRouterUOW, *security.Utils) {
 	authSvc := auth.NewService(mgr, sec, "bot-token", logger)
 	catSvc := catalog.NewService(mgr, nil, logger)
 	retSvc := retail.NewService(mgr, sec, logger)
-	ordSvc := orders.NewService(mgr, catSvc, logger)
+	ordSvc := orders.NewService(mgr, catSvc, 1, logger)
 	paySvc := payments.NewService(mgr, cfg.Payme, cfg.Click, cfg.Fiscal, nil, logger)
 	visSvc := visits.NewService(mgr, nil, retSvc, 1, logger)
 	anSvc := analytics.NewService(mgr, logger)

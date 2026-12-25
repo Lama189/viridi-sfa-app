@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
@@ -63,60 +62,91 @@ func (r *OrderRepository) GetByIDForUpdate(ctx context.Context, id uuid.UUID) (*
 }
 
 func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*domain.Order, error) {
+	o, err := r.GetByID(ctx, id)
+	if err != nil || o == nil {
+		return nil, err
+	}
+	if err := r.Hydrate(ctx, []*domain.Order{o}); err != nil {
+		return nil, err
+	}
+	return o, nil
+}
+
+func (r *OrderRepository) Hydrate(ctx context.Context, orders []*domain.Order) error {
+	if len(orders) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(orders))
+	byID := make(map[uuid.UUID]*domain.Order, len(orders))
+	for _, o := range orders {
+		ids = append(ids, o.ID)
+		byID[o.ID] = o
+	}
+	if err := r.hydrateRelations(ctx, ids, byID); err != nil {
+		return err
+	}
+	items, err := NewOrderItemRepository(r.db).listByOrders(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, o := range orders {
+		o.Items = make([]*domain.OrderItem, 0)
+	}
+	for _, item := range items {
+		o := byID[item.OrderID]
+		o.Items = append(o.Items, item)
+	}
+	return nil
+}
+
+func (r *OrderRepository) hydrateRelations(ctx context.Context, ids []uuid.UUID, byID map[uuid.UUID]*domain.Order) error {
 	const q = `
-		SELECT o.id, o.warehouse_id, o.created_by_id, o.retail_point_id, o.source_visit_id,
-		       o.planned_visit_id, o.actual_visit_id, o.status::text, o.payment_method, o.payment_status,
-		       o.payment_provider, o.payment_ref, o.paid_at, o.total_amount, o.total_volume, o.created_at, o.updated_at,
+		SELECT o.id,
 		       rp.id, rp.name, rp.address,
 		       w.id, w.name,
-		       c.id, c.full_name,
-		       vp.plan_date
+		       COALESCE(c.id, e.id), COALESCE(c.full_name, e.full_name),
+		       vp.plan_date, agent.full_name
 		FROM orders o
 		JOIN retail_points rp ON rp.id = o.retail_point_id
 		JOIN warehouses w ON w.id = o.warehouse_id
-		JOIN clients c ON c.id = o.created_by_id
+		LEFT JOIN clients c ON c.id = o.created_by_id
+		LEFT JOIN employees e ON e.id = o.created_by_id
 		LEFT JOIN visit_plans vp ON vp.id = o.planned_visit_id
-		WHERE o.id = $1`
-	var o domain.Order
-	var statusStr, payMethodStr, payStatusStr string
-	var payProvStr *string
-	var rp domain.RetailPointShort
-	var wh domain.WarehouseShort
-	var cl domain.UserShort
-	var planDate *time.Time
-	err := r.db.QueryRow(ctx, q, id).Scan(
-		&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
-		&o.PlannedVisitID, &o.ActualVisitID, &statusStr, &payMethodStr, &payStatusStr,
-		&payProvStr, &o.PaymentRef, &o.PaidAt, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
-		&rp.ID, &rp.Name, &rp.Address,
-		&wh.ID, &wh.Name,
-		&cl.ID, &cl.FullName,
-		&planDate,
-	)
+		LEFT JOIN employees agent ON agent.id = vp.employee_id
+		WHERE o.id = ANY($1)`
+	rows, err := r.db.Query(ctx, q, ids)
 	if err != nil {
-		if IsNotFound(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("get hydrated order: %w", err)
+		return fmt.Errorf("query order relations: %w", err)
 	}
-	o.Status = fromDBEnum[domain.OrderStatus](statusStr)
-	o.PaymentMethod = domain.PaymentMethod(payMethodStr)
-	o.PaymentStatus = domain.PaymentStatus(payStatusStr)
-	if payProvStr != nil {
-		pp := domain.PaymentProvider(*payProvStr)
-		o.PaymentProvider = &pp
-	}
-	o.RetailPoint = &rp
-	o.Warehouse = &wh
-	o.CreatedBy = &cl
-	o.PlannedDeliveryDate = planDate
+	defer rows.Close()
 
-	items, err := NewOrderItemRepository(r.db).ListByOrder(ctx, o.ID)
-	if err != nil {
-		return nil, err
+	for rows.Next() {
+		var id uuid.UUID
+		var rp domain.RetailPointShort
+		var wh domain.WarehouseShort
+		var creatorID *uuid.UUID
+		var creatorName, agentName *string
+		var planDate *time.Time
+		if err := rows.Scan(
+			&id,
+			&rp.ID, &rp.Name, &rp.Address,
+			&wh.ID, &wh.Name,
+			&creatorID, &creatorName,
+			&planDate, &agentName,
+		); err != nil {
+			return fmt.Errorf("scan order relations: %w", err)
+		}
+		o := byID[id]
+		o.RetailPoint = &rp
+		o.Warehouse = &wh
+		o.CreatedBy = nil
+		if creatorID != nil && creatorName != nil {
+			o.CreatedBy = &domain.UserShort{ID: *creatorID, FullName: *creatorName}
+		}
+		o.PlannedDeliveryDate = planDate
+		o.DeliveryAgentName = agentName
 	}
-	o.Items = items
-	return &o, nil
+	return rows.Err()
 }
 
 func (r *OrderRepository) List(ctx context.Context, statuses []domain.OrderStatus, limit, offset int) ([]*domain.Order, error) {
@@ -133,9 +163,9 @@ func (r *OrderRepository) List(ctx context.Context, statuses []domain.OrderStatu
 		}
 		q += ` WHERE status::text = ANY($1)`
 		args = append(args, dbStatuses)
-		q += fmt.Sprintf(` ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2)
+		q += fmt.Sprintf(` ORDER BY created_at DESC, id LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2)
 	} else {
-		q += ` ORDER BY created_at DESC LIMIT $1 OFFSET $2`
+		q += ` ORDER BY created_at DESC, id LIMIT $1 OFFSET $2`
 	}
 	args = append(args, limit, offset)
 	return r.scanMany(r.db.Query(ctx, q, args...))
@@ -143,6 +173,15 @@ func (r *OrderRepository) List(ctx context.Context, statuses []domain.OrderStatu
 
 func (r *OrderRepository) ListByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
 	return r.listByColumn(ctx, "created_by_id", clientID, statuses)
+}
+
+func (r *OrderRepository) ExistsByCreator(ctx context.Context, creatorID uuid.UUID) (bool, error) {
+	const q = `SELECT EXISTS(SELECT 1 FROM orders WHERE created_by_id = $1)`
+	var exists bool
+	if err := r.db.QueryRow(ctx, q, creatorID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check orders by creator: %w", err)
+	}
+	return exists, nil
 }
 
 func (r *OrderRepository) ListByRetailPoint(ctx context.Context, retailPointID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
@@ -240,8 +279,8 @@ func (r *OrderRepository) GetStatisticsByEmployeeAndDate(ctx context.Context, em
 	const q = `
 		SELECT COUNT(o.id), COALESCE(SUM(o.total_amount), 0)
 		FROM orders o
-		JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id
-		WHERE rpa.employee_id = $1 AND o.created_at::date = $2::date AND o.status != 'CANCELLED'`
+		JOIN visits v ON v.id = o.actual_visit_id
+		WHERE v.employee_id = $1 AND (v.started_at AT TIME ZONE 'Asia/Tashkent')::date = $2::date`
 	var count int
 	var amount decimal.Decimal
 	if err := r.db.QueryRow(ctx, q, employeeID, targetDate).Scan(&count, &amount); err != nil {
@@ -250,21 +289,9 @@ func (r *OrderRepository) GetStatisticsByEmployeeAndDate(ctx context.Context, em
 	return count, amount, nil
 }
 
-func (r *OrderRepository) GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error) {
-	var conds []string
-	var args []any
-	join := ""
-	if employeeID != nil {
-		join = "JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id"
-		conds = append(conds, "rpa.employee_id = $1")
-		args = append(args, *employeeID)
-	}
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
-	q := fmt.Sprintf(`SELECT o.status::text, COUNT(o.id) FROM orders o %s %s GROUP BY o.status`, join, where)
-	rows, err := r.db.Query(ctx, q, args...)
+func (r *OrderRepository) GetCountsByStatus(ctx context.Context) (map[domain.OrderStatus]int, error) {
+	const q = `SELECT status::text, COUNT(id) FROM orders GROUP BY status`
+	rows, err := r.db.Query(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("order counts by status: %w", err)
 	}

@@ -105,7 +105,7 @@ type WarehouseRepository interface {
 	Add(ctx context.Context, warehouse *domain.Warehouse) error
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Warehouse, error)
 	ExistsByName(ctx context.Context, name string) (bool, error)
-	ListAll(ctx context.Context, onlyActive bool) ([]*domain.Warehouse, error)
+	List(ctx context.Context, isActive *bool) ([]*domain.Warehouse, error)
 	Update(ctx context.Context, warehouse *domain.Warehouse) error
 	Delete(ctx context.Context, id uuid.UUID) error
 }
@@ -123,6 +123,7 @@ type ProductRepository interface {
 	Add(ctx context.Context, product *domain.Product) error
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Product, error)
 	GetBySKU(ctx context.Context, sku string) (*domain.Product, error)
+	ExistsByName(ctx context.Context, name string) (bool, error)
 	ListBySKUs(ctx context.Context, skus []string) ([]*domain.Product, error)
 	ListByIDs(ctx context.Context, ids []uuid.UUID) ([]*domain.Product, error)
 	ListAll(ctx context.Context, onlyActive bool) ([]*domain.Product, error)
@@ -170,7 +171,7 @@ type RetailPointRepository interface {
 	ListByEmployee(ctx context.Context, employeeID uuid.UUID, onlyActive bool) ([]*domain.RetailPoint, error)
 	ListByEmployeeAndWeekday(ctx context.Context, employeeID uuid.UUID, weekday domain.Weekday, onlyActive bool) ([]*domain.RetailPoint, error)
 	ListByEmployeeAndPlanDate(ctx context.Context, employeeID uuid.UUID, planDate time.Time, onlyActive bool) ([]*domain.RetailPoint, error)
-	ListPaginated(ctx context.Context, employeeID uuid.UUID, limit, offset int) ([]*domain.RetailPoint, error)
+	ListPaginated(ctx context.Context, onlyActive bool, limit, offset int) ([]*domain.RetailPoint, error)
 	ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*RetailPointDebtor, error)
 	ListByIDs(ctx context.Context, ids []uuid.UUID) ([]*domain.RetailPoint, error)
 	Update(ctx context.Context, rp *domain.RetailPoint) error
@@ -216,8 +217,10 @@ type OrderRepository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Order, error)
 	GetByIDForUpdate(ctx context.Context, id uuid.UUID) (*domain.Order, error)
 	GetByIDHydrated(ctx context.Context, id uuid.UUID) (*domain.Order, error)
+	Hydrate(ctx context.Context, orders []*domain.Order) error
 	List(ctx context.Context, statuses []domain.OrderStatus, limit, offset int) ([]*domain.Order, error)
 	ListByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
+	ExistsByCreator(ctx context.Context, creatorID uuid.UUID) (bool, error)
 	ListByRetailPoint(ctx context.Context, retailPointID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
 	ListByRetailPoints(ctx context.Context, retailPointIDs []uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
 	ListByPlannedVisit(ctx context.Context, plannedVisitID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
@@ -226,7 +229,7 @@ type OrderRepository interface {
 	Update(ctx context.Context, order *domain.Order) error
 	Delete(ctx context.Context, id uuid.UUID) error
 	GetStatisticsByEmployeeAndDate(ctx context.Context, employeeID uuid.UUID, targetDate time.Time) (int, decimal.Decimal, error)
-	GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error)
+	GetCountsByStatus(ctx context.Context) (map[domain.OrderStatus]int, error)
 }
 
 type OrderItemRepository interface {
@@ -300,6 +303,7 @@ type VisitScheduleRuleRepository interface {
 
 type NotificationRepository interface {
 	Add(ctx context.Context, n *domain.Notification) error
+	AddOnce(ctx context.Context, n *domain.Notification) (bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Notification, error)
 	ListByEmployee(ctx context.Context, employeeID uuid.UUID, onlyUnread bool, limit, offset int) ([]*domain.Notification, error)
 	CountUnreadByEmployee(ctx context.Context, employeeID uuid.UUID) (int, error)

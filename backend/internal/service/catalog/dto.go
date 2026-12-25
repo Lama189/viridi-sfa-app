@@ -96,11 +96,12 @@ type ProductOutputDTO struct {
 }
 
 type StockOutputDTO struct {
-	WarehouseID      uuid.UUID `json:"warehouse_id"`
-	ProductID        uuid.UUID `json:"product_id"`
-	Quantity         int       `json:"quantity"`
-	ReservedQuantity int       `json:"reserved_quantity"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	WarehouseID       uuid.UUID `json:"warehouse_id"`
+	ProductID         uuid.UUID `json:"product_id"`
+	Quantity          int       `json:"quantity"`
+	ReservedQuantity  int       `json:"reserved_quantity"`
+	AvailableQuantity int       `json:"available_quantity"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 type StockTransactionOutputDTO struct {
@@ -219,11 +220,12 @@ func toOutputStockDTO(st *domain.Stock) *StockOutputDTO {
 		return nil
 	}
 	return &StockOutputDTO{
-		WarehouseID:      st.WarehouseID,
-		ProductID:        st.ProductID,
-		Quantity:         st.Quantity,
-		ReservedQuantity: st.ReservedQuantity,
-		UpdatedAt:        st.UpdatedAt,
+		WarehouseID:       st.WarehouseID,
+		ProductID:         st.ProductID,
+		Quantity:          st.Quantity,
+		ReservedQuantity:  st.ReservedQuantity,
+		AvailableQuantity: st.AvailableQuantity(),
+		UpdatedAt:         st.UpdatedAt,
 	}
 }
 

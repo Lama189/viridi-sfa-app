@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	_ "image/png"
 	"log/slog"
@@ -15,7 +16,9 @@ import (
 	"github.com/Lama189/viridi-sfa-app/backend/internal/metrics"
 	"github.com/Lama189/viridi-sfa-app/backend/internal/uow"
 	"github.com/disintegration/imaging"
+	"github.com/gen2brain/h265/heic"
 	"github.com/google/uuid"
+	_ "golang.org/x/image/webp"
 )
 
 type Service struct {
@@ -171,10 +174,10 @@ func (s *Service) GetWarehouse(ctx context.Context, id uuid.UUID) (*WarehouseOut
 	return toOutputWarehouseDTO(res), err
 }
 
-func (s *Service) ListWarehouses(ctx context.Context, onlyActive bool) ([]*WarehouseOutputDTO, error) {
+func (s *Service) ListWarehouses(ctx context.Context, isActive *bool) ([]*WarehouseOutputDTO, error) {
 	var res []*domain.Warehouse
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		list, err := u.Warehouses().ListAll(ctx, onlyActive)
+		list, err := u.Warehouses().List(ctx, isActive)
 		if err != nil {
 			return err
 		}
@@ -233,6 +236,9 @@ func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*Pro
 		if !cat.IsActive {
 			return fmt.Errorf("%w: category is inactive", domain.ErrValidation)
 		}
+		if err := ensureProductNameFree(ctx, u, dto.Name); err != nil {
+			return err
+		}
 		if dto.SKU != nil && *dto.SKU != "" {
 			existing, err := u.Products().GetBySKU(ctx, *dto.SKU)
 			if err != nil {
@@ -255,6 +261,17 @@ func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*Pro
 	})
 	metrics.ObserveOperation("product", "create", start, err)
 	return toOutputProductDTO(res), err
+}
+
+func ensureProductNameFree(ctx context.Context, u uow.UnitOfWork, name string) error {
+	exists, err := u.Products().ExistsByName(ctx, name)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return fmt.Errorf("%w: product named '%s' already exists", domain.ErrValidation, name)
+	}
+	return nil
 }
 
 func (s *Service) GetProduct(ctx context.Context, id uuid.UUID) (*ProductOutputDTO, error) {
@@ -313,7 +330,10 @@ func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, dto UpdatePro
 			}
 			p.CategoryID = *dto.CategoryID
 		}
-		if dto.Name != nil {
+		if dto.Name != nil && *dto.Name != p.Name {
+			if err := ensureProductNameFree(ctx, u, *dto.Name); err != nil {
+				return err
+			}
 			p.Name = *dto.Name
 		}
 		if dto.SKU != nil {
@@ -608,16 +628,21 @@ func (s *Service) applyBatchOp(
 	return nil
 }
 
-func (s *Service) ListStockTransactions(ctx context.Context, warehouseID, productID *uuid.UUID) ([]*StockTransactionOutputDTO, error) {
+func (s *Service) ListStockTransactions(ctx context.Context, warehouseID, productID, referenceID *uuid.UUID) ([]*StockTransactionOutputDTO, error) {
 	var res []*domain.StockTransaction
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		if warehouseID != nil {
-			list, err := u.StockTransactions().ListByWarehouse(ctx, *warehouseID)
+		if referenceID != nil {
+			list, err := u.StockTransactions().ListByReference(ctx, *referenceID)
 			res = list
 			return err
 		}
 		if productID != nil {
 			list, err := u.StockTransactions().ListByProduct(ctx, *productID)
+			res = list
+			return err
+		}
+		if warehouseID != nil {
+			list, err := u.StockTransactions().ListByWarehouse(ctx, *warehouseID)
 			res = list
 			return err
 		}
@@ -749,14 +774,22 @@ func (s *Service) GetMediaThumbnail(ctx context.Context, mediaID uuid.UUID) ([]b
 	return data, mf.ContentType, err
 }
 
+func decodeImage(data []byte) (image.Image, error) {
+	if len(data) >= 8 && string(data[4:8]) == "ftyp" {
+		return heic.Decode(bytes.NewReader(data), heic.Options{AutoRotate: true})
+	}
+	return imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
+}
+
 func processImage(data []byte, contentType string) (prepared, thumb []byte, outCT, ext string, err error) {
-	img, _, decErr := image.Decode(bytes.NewReader(data))
+	img, decErr := decodeImage(data)
 	if decErr != nil {
 		return nil, nil, "", "", fmt.Errorf("%w: unsupported or corrupted image", domain.ErrValidation)
 	}
 
 	resized := imaging.Fit(img, 1920, 1920, imaging.Lanczos)
-	thumbImg := imaging.Fit(img, 256, 256, imaging.Lanczos)
+	resized = imaging.OverlayCenter(imaging.New(resized.Bounds().Dx(), resized.Bounds().Dy(), color.White), resized, 1)
+	thumbImg := imaging.Fill(resized, 256, 256, imaging.Center, imaging.Lanczos)
 
 	var origBuf bytes.Buffer
 	if err := jpeg.Encode(&origBuf, resized, &jpeg.Options{Quality: 85}); err != nil {

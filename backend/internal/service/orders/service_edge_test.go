@@ -13,7 +13,7 @@ import (
 func TestOrdersValidationAndStateMachineEdgeCases(t *testing.T) {
 	svc, u, wh, rp, prod := setupOrdersTest()
 	ctx := context.Background()
-	empID := uuid.New()
+	empID := u.addEmployee()
 
 	cases := []struct {
 		name    string
@@ -132,5 +132,48 @@ func TestOrdersValidationAndStateMachineEdgeCases(t *testing.T) {
 	// Commit after release -> invalid state
 	if _, err := svc.B2CCommitStocks(ctx, wh.ID, ref, []B2CSKUItem{{SKU: "SKU-001", Quantity: 3}}); !errors.Is(err, domain.ErrInvalidOrderState) {
 		t.Fatalf("expected ErrInvalidOrderState on commit after release, got %v", err)
+	}
+}
+
+func TestCreateOrderCreatorValidation(t *testing.T) {
+	svc, u, wh, rp, prod := setupOrdersTest()
+	ctx := context.Background()
+
+	client := domain.NewClient("+998900000002", "Buyer", nil, nil)
+	inactiveClient := domain.NewClient("+998900000003", "Blocked buyer", nil, nil)
+	inactiveClient.IsActive = false
+	u.clients.byID[client.ID] = client
+	u.clients.byID[inactiveClient.ID] = inactiveClient
+
+	employeeID := u.addEmployee()
+	inactiveEmployeeID := u.addEmployee()
+	u.employees.byID[inactiveEmployeeID].IsActive = false
+
+	cases := []struct {
+		name      string
+		creatorID uuid.UUID
+		wantErr   error
+	}{
+		{"active client", client.ID, nil},
+		{"active employee", employeeID, nil},
+		{"inactive client", inactiveClient.ID, domain.ErrUserNotActive},
+		{"inactive employee", inactiveEmployeeID, domain.ErrUserNotActive},
+		{"unknown creator", uuid.New(), domain.ErrUserNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ord, err := svc.CreateOrder(ctx, CreateOrderDTO{
+				WarehouseID:   wh.ID,
+				CreatedByID:   tc.creatorID,
+				RetailPointID: rp.ID,
+				Items:         []OrderItemInput{{ProductID: prod.ID, Quantity: 1}},
+			}, domain.ActorEmployee)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("expected error %v, got %v", tc.wantErr, err)
+			}
+			if tc.wantErr == nil && ord.CreatedByID != tc.creatorID {
+				t.Fatalf("expected creator %s, got %s", tc.creatorID, ord.CreatedByID)
+			}
+		})
 	}
 }

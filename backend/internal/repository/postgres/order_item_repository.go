@@ -28,12 +28,17 @@ func (r *OrderItemRepository) Add(ctx context.Context, item *domain.OrderItem) e
 }
 
 func (r *OrderItemRepository) ListByOrder(ctx context.Context, orderID uuid.UUID) ([]*domain.OrderItem, error) {
+	return r.listByOrders(ctx, []uuid.UUID{orderID})
+}
+
+func (r *OrderItemRepository) listByOrders(ctx context.Context, orderIDs []uuid.UUID) ([]*domain.OrderItem, error) {
 	const q = `
 		SELECT oi.id, oi.order_id, oi.product_id, oi.quantity, oi.price_at_order, oi.total_volume, p.name, p.sku
 		FROM order_items oi
 		JOIN products p ON p.id = oi.product_id
-		WHERE oi.order_id = $1`
-	rows, err := r.db.Query(ctx, q, orderID)
+		WHERE oi.order_id = ANY($1)
+		ORDER BY p.name, oi.id`
+	rows, err := r.db.Query(ctx, q, orderIDs)
 	if err != nil {
 		return nil, fmt.Errorf("list order items: %w", err)
 	}

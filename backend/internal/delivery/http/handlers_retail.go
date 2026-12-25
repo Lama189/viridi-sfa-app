@@ -60,7 +60,12 @@ func (h *RetailHandlers) BulkCreateRetailPoints(w http.ResponseWriter, r *http.R
 
 func (h *RetailHandlers) ListRetailPoints(w http.ResponseWriter, r *http.Request) {
 	onlyActive := r.URL.Query().Get("only_active") != "false"
-	list, err := h.svc.ListRetailPoints(r.Context(), onlyActive)
+	limit, offset, err := parsePagination(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	list, err := h.svc.ListRetailPointsPage(r.Context(), onlyActive, limit, offset)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -81,9 +86,17 @@ func (h *RetailHandlers) ListMyRetailPoints(w http.ResponseWriter, r *http.Reque
 
 func (h *RetailHandlers) ListDebtors(w http.ResponseWriter, r *http.Request) {
 	emp := getEmployee(r.Context())
-	var empID *uuid.UUID
-	if emp != nil && emp.Role == domain.EmployeeRoleAgent {
-		empID = &emp.ID
+	empID := &emp.ID
+	if emp.Role == domain.EmployeeRoleAdmin {
+		empID = nil
+		if s := r.URL.Query().Get("employee_id"); s != "" {
+			id, err := uuid.Parse(s)
+			if err != nil {
+				writeError(w, fmt.Errorf("%w: employee_id must be a UUID", domain.ErrValidation))
+				return
+			}
+			empID = &id
+		}
 	}
 	limit := 50
 	offset := 0

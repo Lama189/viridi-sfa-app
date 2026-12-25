@@ -122,6 +122,12 @@ func (r *memOrdRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Order, er
 func (r *memOrdRepo) GetByIDHydrated(_ context.Context, id uuid.UUID) (*domain.Order, error) {
 	return r.items[id], nil
 }
+func (r *memOrdRepo) Hydrate(_ context.Context, orders []*domain.Order) error {
+	for _, o := range orders {
+		o.RetailPoint = &domain.RetailPointShort{ID: o.RetailPointID}
+	}
+	return nil
+}
 func (r *memOrdRepo) ListByClient(_ context.Context, cid uuid.UUID, _ []domain.OrderStatus) ([]*domain.Order, error) {
 	var out []*domain.Order
 	for _, o := range r.items {
@@ -165,7 +171,7 @@ func (r *memOrdRepo) ListByPlannedVisit(_ context.Context, planID uuid.UUID, sta
 	return out, nil
 }
 func (r *memOrdRepo) Update(_ context.Context, o *domain.Order) error { r.items[o.ID] = o; return nil }
-func (r *memOrdRepo) GetCountsByStatus(_ context.Context, _ *uuid.UUID) (map[domain.OrderStatus]int, error) {
+func (r *memOrdRepo) GetCountsByStatus(_ context.Context) (map[domain.OrderStatus]int, error) {
 	res := map[domain.OrderStatus]int{}
 	for _, o := range r.items {
 		res[o.Status]++
@@ -201,9 +207,73 @@ func (r *memOrdPlanRepo) GetByEmployeeAndDate(_ context.Context, _ uuid.UUID, _ 
 	return r.plan, nil
 }
 
+func (r *memOrdPlanRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.VisitPlan, error) {
+	if r.plan != nil && r.plan.ID == id {
+		return r.plan, nil
+	}
+	return nil, nil
+}
+func (r *memOrdPlanRepo) FindNextPlanForRetailPoint(_ context.Context, empID, _ uuid.UUID, from time.Time) (*domain.VisitPlan, error) {
+	if r.plan != nil && r.plan.EmployeeID == empID && !r.plan.PlanDate.Before(from) {
+		return r.plan, nil
+	}
+	return nil, nil
+}
+
+type memOrdAssignRepo struct {
+	uow.RetailPointAssignmentRepository
+	assignment *domain.RetailPointAssignment
+}
+
+func (r *memOrdAssignRepo) GetByRetailPointID(_ context.Context, _ uuid.UUID) (*domain.RetailPointAssignment, error) {
+	return r.assignment, nil
+}
+
+type memOrdVisitRepo struct {
+	uow.VisitRepository
+	visit *domain.Visit
+}
+
+func (r *memOrdVisitRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Visit, error) {
+	if r.visit != nil && r.visit.ID == id {
+		return r.visit, nil
+	}
+	return nil, nil
+}
+func (r *memOrdVisitRepo) ListByEmployee(_ context.Context, empID uuid.UUID, _ bool, _ int) ([]*domain.Visit, error) {
+	if r.visit != nil && r.visit.EmployeeID == empID && r.visit.IsActive() {
+		return []*domain.Visit{r.visit}, nil
+	}
+	return nil, nil
+}
+
 type memOrdItemRepo struct{ uow.OrderItemRepository }
 
 func (r *memOrdItemRepo) Add(_ context.Context, _ *domain.OrderItem) error { return nil }
+
+type memOrdClientRepo struct {
+	uow.ClientRepository
+	byID map[uuid.UUID]*domain.Client
+}
+
+func (r *memOrdClientRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Client, error) {
+	return r.byID[id], nil
+}
+
+type memOrdEmployeeRepo struct {
+	uow.EmployeeRepository
+	byID map[uuid.UUID]*domain.Employee
+}
+
+func (r *memOrdEmployeeRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Employee, error) {
+	return r.byID[id], nil
+}
+
+func (f *fakeOrdUOW) addEmployee() uuid.UUID {
+	e := domain.NewEmployee("+998900000001", "hash", "Agent", domain.EmployeeRoleAgent)
+	f.employees.byID[e.ID] = e
+	return e.ID
+}
 
 type fakeOrdUOW struct {
 	uow.UnitOfWork
@@ -217,6 +287,10 @@ type fakeOrdUOW struct {
 	outbox     *memOrdOutboxRepo
 	members    *memOrdMemberRepo
 	plans      *memOrdPlanRepo
+	assigns    *memOrdAssignRepo
+	visits     *memOrdVisitRepo
+	clients    *memOrdClientRepo
+	employees  *memOrdEmployeeRepo
 }
 
 func (f *fakeOrdUOW) Warehouses() uow.WarehouseRepository               { return f.wh }
@@ -230,7 +304,13 @@ func (f *fakeOrdUOW) Outbox() uow.OutboxRepository                      { return
 func (f *fakeOrdUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 	return f.members
 }
+func (f *fakeOrdUOW) RetailPointAssignments() uow.RetailPointAssignmentRepository {
+	return f.assigns
+}
+func (f *fakeOrdUOW) Visits() uow.VisitRepository         { return f.visits }
 func (f *fakeOrdUOW) VisitPlans() uow.VisitPlanRepository { return f.plans }
+func (f *fakeOrdUOW) Clients() uow.ClientRepository       { return f.clients }
+func (f *fakeOrdUOW) Employees() uow.EmployeeRepository   { return f.employees }
 
 type fakeOrdMgr struct{ u *fakeOrdUOW }
 
@@ -255,18 +335,22 @@ func setupOrdersTest() (*Service, *fakeOrdUOW, *domain.Warehouse, *domain.Retail
 		outbox:     &memOrdOutboxRepo{},
 		members:    &memOrdMemberRepo{allowed: true},
 		plans:      &memOrdPlanRepo{},
+		assigns:    &memOrdAssignRepo{},
+		visits:     &memOrdVisitRepo{},
+		clients:    &memOrdClientRepo{byID: map[uuid.UUID]*domain.Client{}},
+		employees:  &memOrdEmployeeRepo{byID: map[uuid.UUID]*domain.Employee{}},
 	}
 	mgr := &fakeOrdMgr{u: u}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	catSvc := catalog.NewService(mgr, nil, logger)
-	svc := NewService(mgr, catSvc, logger)
+	svc := NewService(mgr, catSvc, 1, logger)
 	return svc, u, wh, rp, prod
 }
 
 func TestOrdersCreateTransitionAndB2CFlow(t *testing.T) {
 	svc, u, wh, rp, prod := setupOrdersTest()
 	ctx := context.Background()
-	empID := uuid.New()
+	empID := u.addEmployee()
 
 	ord, err := svc.CreateOrder(ctx, CreateOrderDTO{
 		WarehouseID:   wh.ID,

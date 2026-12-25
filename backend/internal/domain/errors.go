@@ -10,6 +10,7 @@ var (
 	ErrInvalidPassword   = errors.New("invalid password")
 	ErrUserNotActive     = errors.New("user is not active")
 	ErrInvalidInviteCode = errors.New("invalid invite code")
+	ErrClientHasOrders   = errors.New("client has orders and cannot be deleted")
 	ErrUnauthorized      = errors.New("unauthorized")
 	ErrForbidden         = errors.New("forbidden")
 

@@ -17,16 +17,18 @@ import (
 )
 
 type Service struct {
-	uowManager uow.Manager
-	stocks     *catalog.Service
-	logger     *slog.Logger
+	uowManager            uow.Manager
+	stocks                *catalog.Service
+	minDeliveryDaysOffset int
+	logger                *slog.Logger
 }
 
-func NewService(uowManager uow.Manager, stocks *catalog.Service, logger *slog.Logger) *Service {
+func NewService(uowManager uow.Manager, stocks *catalog.Service, minDeliveryDaysOffset int, logger *slog.Logger) *Service {
 	return &Service{
-		uowManager: uowManager,
-		stocks:     stocks,
-		logger:     logger,
+		uowManager:            uowManager,
+		stocks:                stocks,
+		minDeliveryDaysOffset: minDeliveryDaysOffset,
+		logger:                logger,
 	}
 }
 
@@ -45,6 +47,10 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 			return domain.ErrWarehouseInactive
 		}
 
+		if err := validateOrderCreator(ctx, u, dto.CreatedByID); err != nil {
+			return err
+		}
+
 		rp, err := u.RetailPoints().GetByID(ctx, dto.RetailPointID)
 		if err != nil {
 			return err
@@ -54,6 +60,9 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 		}
 		if !rp.IsActive {
 			return domain.ErrRetailPointInactive
+		}
+		if err := validateOrderAccess(ctx, u, dto, actorType); err != nil {
+			return err
 		}
 
 		order := domain.NewOrder(dto.WarehouseID, dto.CreatedByID, dto.RetailPointID, dto.SourceVisitID)
@@ -117,30 +126,85 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 			}
 		}
 
-		msg := domain.NewOutboxMessage(
-			string(domain.OrderEventCreated),
-			domain.AggregateOrder,
-			order.ID,
-			map[string]any{
-				"order_id":        order.ID.String(),
-				"retail_point_id": order.RetailPointID.String(),
-				"warehouse_id":    order.WarehouseID.String(),
-				"total_amount":    order.TotalAmount.String(),
-			},
-			time.Now().UTC(),
-		)
+		msg := newOrderEvent(domain.OrderEventCreated, order, nil)
 		if err := u.Outbox().Add(ctx, msg); err != nil {
 			return err
 		}
 
 		res = order
-		return nil
+		return u.Orders().Hydrate(ctx, []*domain.Order{order})
 	})
 	metrics.ObserveOperation("order", "create", start, err)
 	return toOutputOrderDTO(res), err
 }
 
+func validateOrderCreator(ctx context.Context, u uow.UnitOfWork, creatorID uuid.UUID) error {
+	client, err := u.Clients().GetByID(ctx, creatorID)
+	if err != nil {
+		return err
+	}
+	if client != nil {
+		if !client.IsActive {
+			return domain.ErrUserNotActive
+		}
+		return nil
+	}
+
+	employee, err := u.Employees().GetByID(ctx, creatorID)
+	if err != nil {
+		return err
+	}
+	if employee == nil {
+		return domain.ErrUserNotFound
+	}
+	if !employee.IsActive {
+		return domain.ErrUserNotActive
+	}
+	return nil
+}
+
+func validateOrderAccess(ctx context.Context, u uow.UnitOfWork, dto CreateOrderDTO, actorType domain.TransactionActorType) error {
+	if actorType == domain.ActorClient {
+		if dto.SourceVisitID != nil {
+			return domain.ErrForbidden
+		}
+		isMember, err := u.RetailPointMembers().Exists(ctx, dto.RetailPointID, dto.CreatedByID)
+		if err != nil {
+			return err
+		}
+		if !isMember {
+			return domain.ErrForbidden
+		}
+		return nil
+	}
+	if dto.SourceVisitID == nil {
+		return nil
+	}
+	visit, err := u.Visits().GetByID(ctx, *dto.SourceVisitID)
+	if err != nil {
+		return err
+	}
+	if visit == nil {
+		return domain.ErrVisitNotFound
+	}
+	if visit.EmployeeID != dto.CreatedByID {
+		return domain.ErrForbidden
+	}
+	if visit.RetailPointID != dto.RetailPointID {
+		return fmt.Errorf("%w: source visit does not match retail point", domain.ErrValidation)
+	}
+	return nil
+}
+
 func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderOutputDTO, error) {
+	return s.getOrder(ctx, id, nil)
+}
+
+func (s *Service) GetOrderForClient(ctx context.Context, id, clientID uuid.UUID) (*OrderOutputDTO, error) {
+	return s.getOrder(ctx, id, &clientID)
+}
+
+func (s *Service) getOrder(ctx context.Context, id uuid.UUID, clientID *uuid.UUID) (*OrderOutputDTO, error) {
 	var res *domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		o, err := u.Orders().GetByIDHydrated(ctx, id)
@@ -149,6 +213,11 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderOutputDTO, 
 		}
 		if o == nil {
 			return domain.ErrOrderNotFound
+		}
+		if clientID != nil {
+			if err := ensureClientAccess(ctx, u, o, *clientID); err != nil {
+				return err
+			}
 		}
 		res = o
 		return nil
@@ -160,8 +229,11 @@ func (s *Service) ListOrders(ctx context.Context, statuses []domain.OrderStatus,
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().List(ctx, statuses, limit, offset)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -173,8 +245,11 @@ func (s *Service) ListOrdersByClient(ctx context.Context, clientID uuid.UUID, st
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().ListByClient(ctx, clientID, statuses)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -186,8 +261,11 @@ func (s *Service) ListOrdersByRetailPoint(ctx context.Context, retailPointID uui
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().ListByRetailPoint(ctx, retailPointID, statuses)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -211,8 +289,11 @@ func (s *Service) ListOrdersByClientRetailPoint(ctx context.Context, clientID uu
 			rpIDs = append(rpIDs, m.RetailPointID)
 		}
 		list, err := u.Orders().ListByRetailPoints(ctx, rpIDs, statuses)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -220,18 +301,34 @@ func (s *Service) ListOrdersByClientRetailPoint(ctx context.Context, clientID uu
 	return toOutputOrderDTOs(res), nil
 }
 
-func (s *Service) GetCountsByStatus(ctx context.Context, employeeID *uuid.UUID) (map[domain.OrderStatus]int, error) {
-	var res map[domain.OrderStatus]int
+func (s *Service) GetCountsByStatus(ctx context.Context) (map[domain.OrderStatus]int, error) {
+	res := map[domain.OrderStatus]int{
+		domain.OrderStatusPending:         0,
+		domain.OrderStatusConfirmed:       0,
+		domain.OrderStatusAssemblyStarted: 0,
+		domain.OrderStatusAssembled:       0,
+		domain.OrderStatusLoaded:          0,
+		domain.OrderStatusShipped:         0,
+		domain.OrderStatusDelivered:       0,
+		domain.OrderStatusCancelled:       0,
+	}
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		counts, err := u.Orders().GetCountsByStatus(ctx, employeeID)
-		res = counts
-		return err
+		counts, err := u.Orders().GetCountsByStatus(ctx)
+		if err != nil {
+			return err
+		}
+		for status, count := range counts {
+			res[status] = count
+		}
+		return nil
 	})
-	return res, err
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 func (s *Service) CancelOrderForClient(ctx context.Context, orderID, clientID uuid.UUID) (*OrderOutputDTO, error) {
-	var allowed bool
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		o, err := u.Orders().GetByID(ctx, orderID)
 		if err != nil {
@@ -240,30 +337,32 @@ func (s *Service) CancelOrderForClient(ctx context.Context, orderID, clientID uu
 		if o == nil {
 			return domain.ErrOrderNotFound
 		}
-		if o.CreatedByID == clientID {
-			allowed = true
-			return nil
-		}
-		exists, err := u.RetailPointMembers().Exists(ctx, o.RetailPointID, clientID)
-		if err != nil {
-			return err
-		}
-		allowed = exists
-		return nil
+		return ensureClientAccess(ctx, u, o, clientID)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if !allowed {
-		return nil, fmt.Errorf("forbidden: not your order")
-	}
 	return s.TransitionOrderStatus(ctx, orderID, clientID, "cancel", nil)
+}
+
+func ensureClientAccess(ctx context.Context, u uow.UnitOfWork, o *domain.Order, clientID uuid.UUID) error {
+	if o.CreatedByID == clientID {
+		return nil
+	}
+	isMember, err := u.RetailPointMembers().Exists(ctx, o.RetailPointID, clientID)
+	if err != nil {
+		return err
+	}
+	if !isMember {
+		return domain.ErrForbidden
+	}
+	return nil
 }
 
 func (s *Service) LoadTodayOrders(ctx context.Context, employeeID uuid.UUID) ([]*OrderOutputDTO, error) {
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		today := time.Now().UTC().Truncate(24 * time.Hour)
+		today := domain.BusinessDay(time.Now())
 		plan, err := u.VisitPlans().GetByEmployeeAndDate(ctx, employeeID, today)
 		if err != nil {
 			return err
@@ -283,23 +382,13 @@ func (s *Service) LoadTodayOrders(ctx context.Context, employeeID uuid.UUID) ([]
 			if err := u.Orders().Update(ctx, o); err != nil {
 				return err
 			}
-			msg := domain.NewOutboxMessage(
-				string(domain.OrderEventLoaded),
-				domain.AggregateOrder,
-				o.ID,
-				map[string]any{
-					"order_id":        o.ID.String(),
-					"retail_point_id": o.RetailPointID.String(),
-					"status":          string(o.Status),
-				},
-				time.Now().UTC(),
-			)
+			msg := newOrderEvent(domain.OrderEventLoaded, o, map[string]any{"employee_id": employeeID.String()})
 			if err := u.Outbox().Add(ctx, msg); err != nil {
 				return err
 			}
 		}
 		res = list
-		return nil
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -331,6 +420,11 @@ func (s *Service) TransitionOrderStatus(
 			if err := o.Confirm(visitID); err != nil {
 				return err
 			}
+			if visitID == nil {
+				if err := s.assignToNextVisit(ctx, u, o); err != nil {
+					return err
+				}
+			}
 			eventType = domain.OrderEventConfirmed
 		case "start_assembly":
 			if err := o.StartAssembly(); err != nil {
@@ -353,7 +447,14 @@ func (s *Service) TransitionOrderStatus(
 			}
 			eventType = domain.OrderEventTakenByAgent
 		case "deliver":
-			if err := o.Deliver(visitID); err != nil {
+			deliveryVisitID, err := resolveDeliveryVisit(ctx, u, o, actorID, visitID)
+			if err != nil {
+				return err
+			}
+			if err := o.Deliver(deliveryVisitID); err != nil {
+				return err
+			}
+			if err := detachMismatchedPlan(ctx, u, o, deliveryVisitID); err != nil {
 				return err
 			}
 			batchItems := make([]catalog.StockBatchItemDTO, 0, len(o.Items))
@@ -398,22 +499,16 @@ func (s *Service) TransitionOrderStatus(
 			return err
 		}
 
-		msg := domain.NewOutboxMessage(
-			string(eventType),
-			domain.AggregateOrder,
-			o.ID,
-			map[string]any{
-				"order_id":        o.ID.String(),
-				"retail_point_id": o.RetailPointID.String(),
-				"status":          string(o.Status),
-			},
-			time.Now().UTC(),
-		)
+		var extra map[string]any
+		if eventType != domain.OrderEventCancelled {
+			extra = map[string]any{"employee_id": actorID.String()}
+		}
+		msg := newOrderEvent(eventType, o, extra)
 		if err := u.Outbox().Add(ctx, msg); err != nil {
 			return err
 		}
 		res = o
-		return nil
+		return u.Orders().Hydrate(ctx, []*domain.Order{o})
 	})
 	metrics.ObserveOperation("order", action, start, err)
 	return toOutputOrderDTO(res), err
@@ -674,9 +769,13 @@ func (s *Service) b2cFinalize(ctx context.Context, warehouseID, referenceID uuid
 			return err
 		}
 		hasReservation := false
+		reserved := make(map[uuid.UUID]int)
 		for _, tx := range existingTxs {
 			if tx.TransactionType == domain.StockTxReservation {
 				hasReservation = true
+				if tx.WarehouseID == warehouseID {
+					reserved[tx.ProductID] -= tx.QuantityDelta
+				}
 			}
 			if commit && tx.TransactionType == domain.StockTxSale {
 				res = &B2CStockOpResult{Status: "success", Message: "Already committed (idempotent request)", ReferenceID: referenceID, WarehouseID: warehouseID}
@@ -717,6 +816,10 @@ func (s *Service) b2cFinalize(ctx context.Context, warehouseID, referenceID uuid
 			if !ok {
 				return domain.ErrProductNotFound
 			}
+			if reserved[p.ID] < it.Quantity {
+				return fmt.Errorf("%w: '%s' exceeds the reservation of order '%s'", domain.ErrInvalidOrderState, it.SKU, referenceID)
+			}
+			reserved[p.ID] -= it.Quantity
 			batchItems = append(batchItems, catalog.StockBatchItemDTO{ProductID: p.ID, Quantity: it.Quantity})
 		}
 

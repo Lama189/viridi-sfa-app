@@ -222,6 +222,22 @@ func (s *Service) ListRetailPoints(ctx context.Context, onlyActive bool) ([]*Ret
 	return out, nil
 }
 
+func (s *Service) ListRetailPointsPage(ctx context.Context, onlyActive bool, limit, offset int) ([]*RetailPointOutputDTO, error) {
+	var out []*RetailPointOutputDTO
+	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+		list, err := u.RetailPoints().ListPaginated(ctx, onlyActive, limit, offset)
+		if err != nil {
+			return err
+		}
+		out, err = hydrateRetailPointsVisits(ctx, u, list)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *Service) ListRetailPointsByEmployee(ctx context.Context, employeeID uuid.UUID, onlyActive bool) ([]*RetailPointOutputDTO, error) {
 	var out []*RetailPointOutputDTO
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {

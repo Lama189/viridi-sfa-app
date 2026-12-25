@@ -32,6 +32,7 @@ var (
 type Utils struct {
 	secretKey       []byte
 	inviteKey       [32]byte
+	legacyInviteKey string
 	accessTokenTTL  time.Duration
 	refreshTokenTTL time.Duration
 }
@@ -48,6 +49,7 @@ func NewUtils(cfg config.AuthConfig) *Utils {
 	return &Utils{
 		secretKey:       []byte(cfg.SecretKey),
 		inviteKey:       sha256.Sum256([]byte(cfg.InviteCodeSecretKey)),
+		legacyInviteKey: cfg.InviteCodeSecretKey,
 		accessTokenTTL:  accessTTL,
 		refreshTokenTTL: refreshTTL,
 	}
@@ -154,6 +156,9 @@ func (u *Utils) EncryptInviteCode(code string) (string, error) {
 }
 
 func (u *Utils) DecryptInviteCode(encryptedCode string) (string, error) {
+	if code, ok := decryptFernet(u.legacyInviteKey, encryptedCode); ok {
+		return code, nil
+	}
 	data, err := base64.URLEncoding.DecodeString(encryptedCode)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalidInviteKey, err)

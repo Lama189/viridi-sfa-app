@@ -116,7 +116,7 @@ func (s *Service) DeleteNotification(ctx context.Context, notificationID, employ
 func (s *Service) GetEmployeeDashboard(ctx context.Context, employeeID uuid.UUID) (*EmployeeDashboardOutputDTO, error) {
 	var res *domain.EmployeeDashboard
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		today := time.Now().UTC()
+		today := domain.BusinessDay(time.Now())
 		plan, err := u.VisitPlans().GetByEmployeeAndDate(ctx, employeeID, today)
 		if err != nil {
 			return err

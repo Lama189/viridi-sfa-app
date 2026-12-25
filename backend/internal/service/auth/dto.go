@@ -67,7 +67,8 @@ type UpdateEmployeeDTO struct {
 	IsActive *bool                `json:"is_active"`
 }
 
-type CreateClientDTO struct {
+type RegisterClientDTO struct {
+	InviteCode     string  `json:"invite_code"`
 	Phone          string  `json:"phone"`
 	FullName       string  `json:"full_name"`
 	Password       *string `json:"password"`

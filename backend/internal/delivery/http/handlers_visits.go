@@ -1,6 +1,7 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -26,19 +27,34 @@ func NewVisitHandlers(visitsSvc *visits.Service, analyticsSvc *analytics.Service
 
 func (h *VisitHandlers) StartVisit(w http.ResponseWriter, r *http.Request) {
 	emp := getEmployee(r.Context())
-	var req struct {
-		RetailPointID uuid.UUID `json:"retail_point_id"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, domain.ErrValidation)
+	retailPointID, err := startVisitRetailPointID(r)
+	if err != nil {
+		writeError(w, err)
 		return
 	}
-	v, err := h.visitsSvc.StartVisit(r.Context(), emp.ID, req.RetailPointID)
+	v, err := h.visitsSvc.StartVisit(r.Context(), emp.ID, retailPointID)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, v)
+}
+
+func startVisitRetailPointID(r *http.Request) (uuid.UUID, error) {
+	if raw := r.URL.Query().Get("retail_point_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("%w: invalid retail_point_id", domain.ErrValidation)
+		}
+		return id, nil
+	}
+	var req struct {
+		RetailPointID uuid.UUID `json:"retail_point_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil || req.RetailPointID == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("%w: retail_point_id is required", domain.ErrValidation)
+	}
+	return req.RetailPointID, nil
 }
 
 func (h *VisitHandlers) FinishVisit(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +276,7 @@ func (h *VisitHandlers) GetVisitPlanByID(w http.ResponseWriter, r *http.Request)
 
 func (h *VisitHandlers) GetTodayVisitPlan(w http.ResponseWriter, r *http.Request) {
 	emp := getEmployee(r.Context())
-	p, err := h.visitsSvc.GetVisitPlanByEmployeeAndDate(r.Context(), emp.ID, time.Now().UTC().Truncate(24*time.Hour))
+	p, err := h.visitsSvc.GetVisitPlanByEmployeeAndDate(r.Context(), emp.ID, domain.BusinessDay(time.Now()))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -317,10 +333,19 @@ func (h *VisitHandlers) GenerateVisitPlanForEmployee(w http.ResponseWriter, r *h
 }
 
 func (h *VisitHandlers) GenerateRoutes(w http.ResponseWriter, r *http.Request) {
-	startStr := r.URL.Query().Get("start")
+	raw := r.URL.Query().Get("from")
+	if raw == "" {
+		raw = r.URL.Query().Get("start")
+	}
 	start := domain.RouteStartNextWeek
-	if startStr != "" {
-		start = domain.RouteGenerationStart(startStr)
+	if raw != "" {
+		start = domain.RouteGenerationStart(raw)
+	}
+	switch start {
+	case domain.RouteStartToday, domain.RouteStartTomorrow, domain.RouteStartNextWeek:
+	default:
+		writeError(w, fmt.Errorf("%w: from must be today, tomorrow or next_week", domain.ErrValidation))
+		return
 	}
 	if err := h.visitsSvc.GenerateRoutes(r.Context(), start); err != nil {
 		writeError(w, err)
@@ -332,9 +357,12 @@ func (h *VisitHandlers) GenerateRoutes(w http.ResponseWriter, r *http.Request) {
 func (h *VisitHandlers) ClearRoutes(w http.ResponseWriter, r *http.Request) {
 	var fromDate *time.Time
 	if s := r.URL.Query().Get("from_date"); s != "" {
-		if t, err := time.Parse("2006-01-02", s); err == nil {
-			fromDate = &t
+		t, err := time.Parse("2006-01-02", s)
+		if err != nil {
+			writeError(w, fmt.Errorf("%w: from_date must be YYYY-MM-DD", domain.ErrValidation))
+			return
 		}
+		fromDate = &t
 	}
 	if err := h.visitsSvc.ClearRoutes(r.Context(), fromDate); err != nil {
 		writeError(w, err)
@@ -425,24 +453,24 @@ func (h *VisitHandlers) EmployeeDashboard(w http.ResponseWriter, r *http.Request
 }
 
 func (h *VisitHandlers) DailyReport(w http.ResponseWriter, r *http.Request) {
-	var agentID *uuid.UUID
-	if s := r.URL.Query().Get("agent_id"); s != "" {
-		if id, err := uuid.Parse(s); err == nil {
-			agentID = &id
-		}
+	agentID, err := parseUUIDQuery(r, "agent_id")
+	if err != nil {
+		writeError(w, err)
+		return
 	}
-	now := time.Now().UTC()
-	dateFrom := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	dateTo := dateFrom.Add(24*time.Hour - time.Nanosecond)
-	if s := r.URL.Query().Get("date_from"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			dateFrom = t
-		}
+	if emp := getEmployee(r.Context()); emp.Role == domain.EmployeeRoleAgent {
+		agentID = &emp.ID
 	}
-	if s := r.URL.Query().Get("date_to"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			dateTo = t
-		}
+	today := domain.BusinessDay(time.Now())
+	dateFrom, err := parseTimeQuery(r, "date_from", today)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	dateTo, err := parseTimeQuery(r, "date_to", today.AddDate(0, 0, 1).Add(-time.Microsecond))
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 	rep, err := h.analyticsSvc.GetAgentDailyReport(r.Context(), agentID, dateFrom, dateTo)
 	if err != nil {

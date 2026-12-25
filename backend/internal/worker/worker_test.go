@@ -53,9 +53,23 @@ type memNotifRepo struct {
 	items []*domain.Notification
 }
 
-func (r *memNotifRepo) Add(_ context.Context, n *domain.Notification) error {
+func (r *memNotifRepo) AddOnce(_ context.Context, n *domain.Notification) (bool, error) {
+	for _, item := range r.items {
+		if item.ID == n.ID {
+			return false, nil
+		}
+	}
 	r.items = append(r.items, n)
-	return nil
+	return true, nil
+}
+
+type memPointRepo struct {
+	uow.RetailPointRepository
+	point *domain.RetailPoint
+}
+
+func (r *memPointRepo) GetByID(_ context.Context, _ uuid.UUID) (*domain.RetailPoint, error) {
+	return r.point, nil
 }
 
 type memOrdRepo struct {
@@ -67,22 +81,13 @@ func (r *memOrdRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Order, er
 	return r.items[id], nil
 }
 
-type memClRepo struct {
-	uow.ClientRepository
-	items map[uuid.UUID]*domain.Client
-}
-
-func (r *memClRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Client, error) {
-	return r.items[id], nil
-}
-
 type workerUOW struct {
 	uow.UnitOfWork
 	outbox  *memOutboxRepo
 	assigns *memAssignRepo
 	notifs  *memNotifRepo
 	orders  *memOrdRepo
-	clients *memClRepo
+	points  *memPointRepo
 }
 
 func (u *workerUOW) Outbox() uow.OutboxRepository { return u.outbox }
@@ -91,19 +96,29 @@ func (u *workerUOW) RetailPointAssignments() uow.RetailPointAssignmentRepository
 }
 func (u *workerUOW) Notifications() uow.NotificationRepository { return u.notifs }
 func (u *workerUOW) Orders() uow.OrderRepository               { return u.orders }
-func (u *workerUOW) Clients() uow.ClientRepository             { return u.clients }
+func (u *workerUOW) RetailPoints() uow.RetailPointRepository   { return u.points }
 
-type workerMgr struct{ u *workerUOW }
+type workerMgr struct {
+	u       *workerUOW
+	lastErr error
+}
 
-func (m *workerMgr) Do(_ context.Context, fn func(uow.UnitOfWork) error) error { return fn(m.u) }
+func (m *workerMgr) Do(_ context.Context, fn func(uow.UnitOfWork) error) error {
+	m.lastErr = fn(m.u)
+	return m.lastErr
+}
 
 type fakePublisher struct {
 	published []*domain.OutboxMessage
 	fail      bool
+	failOn    uuid.UUID
+	closed    chan *amqp.Error
 }
 
+func (p *fakePublisher) Closed() <-chan *amqp.Error { return p.closed }
+
 func (p *fakePublisher) Publish(_ context.Context, msg *domain.OutboxMessage) error {
-	if p.fail {
+	if p.fail || msg.ID == p.failOn {
 		return errors.New("rabbit down")
 	}
 	p.published = append(p.published, msg)
@@ -149,46 +164,125 @@ func TestOutboxRelayProcessBatchAndRun(t *testing.T) {
 	}
 }
 
+// The process has to exit so that Docker restarts it with a new connection.
+func TestOutboxRelayStopsWhenConnectionIsLost(t *testing.T) {
+	pub := &fakePublisher{closed: make(chan *amqp.Error, 1)}
+	relay := NewOutboxRelay(nil, pub, config.RelayConfig{PollInterval: time.Hour}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	pub.closed <- amqp.ErrClosed
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := relay.Run(ctx); err == nil {
+		t.Fatal("expected an error after the connection is lost")
+	}
+}
+
+// Messages published before a failure must stay processed, otherwise they are sent twice.
+func TestOutboxRelayKeepsPublishedMessages(t *testing.T) {
+	first := domain.NewOutboxMessage("order.created", domain.AggregateOrder, uuid.New(), nil, time.Now())
+	second := domain.NewOutboxMessage("order.planned", domain.AggregateOrder, uuid.New(), nil, time.Now())
+	u := &workerUOW{outbox: &memOutboxRepo{msgs: []*domain.OutboxMessage{first, second}, processed: map[uuid.UUID]bool{}}}
+	mgr := &workerMgr{u: u}
+	pub := &fakePublisher{failOn: second.ID}
+	relay := NewOutboxRelay(mgr, pub, config.RelayConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := relay.processBatch(context.Background()); err == nil {
+		t.Fatal("the publish error must be reported")
+	}
+	if mgr.lastErr != nil {
+		t.Fatalf("the transaction must be committed, got %v", mgr.lastErr)
+	}
+	pub.failOn = uuid.Nil
+	if err := relay.processBatch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(pub.published) != 2 || pub.published[0] != first || pub.published[1] != second {
+		t.Fatalf("each message must be published once, got %d", len(pub.published))
+	}
+}
+
+type fakePush struct{ titles, bodies []string }
+
+func (p *fakePush) SendToEmployee(_ context.Context, _ uuid.UUID, title, body string, _ map[string]string) (int, error) {
+	p.titles, p.bodies = append(p.titles, title), append(p.bodies, body)
+	return 1, nil
+}
+
 func TestOrderEventsConsumerHandleDelivery(t *testing.T) {
 	empID := uuid.New()
-	rpID := uuid.New()
-	ordID := uuid.New()
+	point, _ := domain.NewRetailPoint("Лавка", "Ташкент", domain.ClientTypeB)
+	order := domain.NewOrder(uuid.New(), empID, point.ID, nil)
 	u := &workerUOW{
-		assigns: &memAssignRepo{
-			byRP: map[uuid.UUID]*domain.RetailPointAssignment{
-				rpID: domain.NewRetailPointAssignment(rpID, &empID),
-			},
-		},
-		notifs:  &memNotifRepo{},
-		orders:  &memOrdRepo{items: map[uuid.UUID]*domain.Order{}},
-		clients: &memClRepo{items: map[uuid.UUID]*domain.Client{}},
+		assigns: &memAssignRepo{byRP: map[uuid.UUID]*domain.RetailPointAssignment{
+			point.ID: domain.NewRetailPointAssignment(point.ID, &empID),
+		}},
+		notifs: &memNotifRepo{},
+		orders: &memOrdRepo{items: map[uuid.UUID]*domain.Order{order.ID: order}},
+		points: &memPointRepo{point: point},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	consumer := NewOrderEventsConsumer(nil, &workerMgr{u: u}, nil, nil, logger)
+	push := &fakePush{}
+	consumer := NewOrderEventsConsumer(nil, &workerMgr{u: u}, push, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.Background()
 
-	// Invalid JSON -> error
-	if err := consumer.handleDelivery(context.Background(), amqp.Delivery{Body: []byte("{bad")}); err == nil {
+	if err := consumer.handleDelivery(ctx, amqp.Delivery{Body: []byte("{bad")}); err == nil {
 		t.Fatal("expected JSON error")
 	}
 
-	// Missing retail_point_id -> ignored without error
-	if err := consumer.handleDelivery(context.Background(), amqp.Delivery{Body: []byte(`{"order_id":"x"}`)}); err != nil {
-		t.Fatalf("expected nil on missing retail_point_id, got %v", err)
+	body, _ := json.Marshal(map[string]any{
+		"order_id":         order.ID.String(),
+		"retail_point_id":  point.ID.String(),
+		"planned_visit_id": uuid.NewString(),
+		"plan_date":        "2026-12-28",
+	})
+	for _, key := range []string{"order.created", "order.confirmed", "order.delivered", "order.paid"} {
+		if err := consumer.handleDelivery(ctx, amqp.Delivery{RoutingKey: key, Body: body}); err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+	}
+	if len(u.notifs.items) != 0 || len(push.titles) != 0 {
+		t.Fatalf("only planned orders are announced, got %d", len(u.notifs.items))
 	}
 
-	// Valid delivery creates notification for assigned employee
-	body, _ := json.Marshal(map[string]any{
-		"order_id":        ordID.String(),
-		"retail_point_id": rpID.String(),
-	})
-	if err := consumer.handleDelivery(context.Background(), amqp.Delivery{
-		RoutingKey: "order.created",
-		Body:       body,
-	}); err != nil {
-		t.Fatalf("handleDelivery failed: %v", err)
+	planned := amqp.Delivery{MessageId: uuid.NewString(), RoutingKey: "order.planned", Body: body}
+	for range 2 {
+		if err := consumer.handleDelivery(ctx, planned); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if len(u.notifs.items) != 1 || u.notifs.items[0].EmployeeID != empID {
-		t.Fatalf("expected 1 notification for employee %s, got %+v", empID, u.notifs.items)
+	if len(u.notifs.items) != 1 || len(push.titles) != 1 {
+		t.Fatalf("a repeated event must be ignored, got %d notifications, %d pushes", len(u.notifs.items), len(push.titles))
+	}
+	n := u.notifs.items[0]
+	want := "Заказ #" + order.ID.String()[:8] + " назначен на визит в торговую точку «Лавка» 28.12.2026."
+	if n.EmployeeID != empID || n.Title != "Заказ назначен на ваш визит" || n.Body != want {
+		t.Fatalf("unexpected notification %+v", n)
+	}
+	if push.bodies[0] != "Точка «Лавка», 28.12.2026" {
+		t.Fatalf("unexpected push body %q", push.bodies[0])
+	}
+}
+
+func TestRouteSchedulerDueSlot(t *testing.T) {
+	sched := NewRouteScheduler(nil, config.SchedulerConfig{Hour: 22, Minute: 30}, nil)
+	at := func(day, hour, minute int) time.Time {
+		return time.Date(2026, 12, day, hour, minute, 0, 0, domain.BusinessLocation).UTC()
+	}
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		want bool
+	}{
+		{"before", at(27, 22, 29), false},
+		{"exact minute", at(27, 22, 30), true},
+		{"late within an hour", at(27, 23, 29), true},
+		{"too late", at(27, 23, 30), false},
+		{"other day", at(26, 22, 30), false},
+	} {
+		slot, due := sched.dueSlot(tc.now, time.Sunday)
+		if due != tc.want {
+			t.Errorf("%s: due=%v, want %v", tc.name, due, tc.want)
+		}
+		if due && !slot.Equal(at(27, 22, 30)) {
+			t.Errorf("%s: unexpected slot %v", tc.name, slot)
+		}
 	}
 }
 

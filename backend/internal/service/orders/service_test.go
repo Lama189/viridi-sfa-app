@@ -205,6 +205,30 @@ type memOrdItemRepo struct{ uow.OrderItemRepository }
 
 func (r *memOrdItemRepo) Add(_ context.Context, _ *domain.OrderItem) error { return nil }
 
+type memOrdClientRepo struct {
+	uow.ClientRepository
+	byID map[uuid.UUID]*domain.Client
+}
+
+func (r *memOrdClientRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Client, error) {
+	return r.byID[id], nil
+}
+
+type memOrdEmployeeRepo struct {
+	uow.EmployeeRepository
+	byID map[uuid.UUID]*domain.Employee
+}
+
+func (r *memOrdEmployeeRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Employee, error) {
+	return r.byID[id], nil
+}
+
+func (f *fakeOrdUOW) addEmployee() uuid.UUID {
+	e := domain.NewEmployee("+998900000001", "hash", "Agent", domain.EmployeeRoleAgent)
+	f.employees.byID[e.ID] = e
+	return e.ID
+}
+
 type fakeOrdUOW struct {
 	uow.UnitOfWork
 	wh         *memOrdWhRepo
@@ -217,6 +241,8 @@ type fakeOrdUOW struct {
 	outbox     *memOrdOutboxRepo
 	members    *memOrdMemberRepo
 	plans      *memOrdPlanRepo
+	clients    *memOrdClientRepo
+	employees  *memOrdEmployeeRepo
 }
 
 func (f *fakeOrdUOW) Warehouses() uow.WarehouseRepository               { return f.wh }
@@ -231,6 +257,8 @@ func (f *fakeOrdUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 	return f.members
 }
 func (f *fakeOrdUOW) VisitPlans() uow.VisitPlanRepository { return f.plans }
+func (f *fakeOrdUOW) Clients() uow.ClientRepository       { return f.clients }
+func (f *fakeOrdUOW) Employees() uow.EmployeeRepository   { return f.employees }
 
 type fakeOrdMgr struct{ u *fakeOrdUOW }
 
@@ -255,6 +283,8 @@ func setupOrdersTest() (*Service, *fakeOrdUOW, *domain.Warehouse, *domain.Retail
 		outbox:     &memOrdOutboxRepo{},
 		members:    &memOrdMemberRepo{allowed: true},
 		plans:      &memOrdPlanRepo{},
+		clients:    &memOrdClientRepo{byID: map[uuid.UUID]*domain.Client{}},
+		employees:  &memOrdEmployeeRepo{byID: map[uuid.UUID]*domain.Employee{}},
 	}
 	mgr := &fakeOrdMgr{u: u}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -266,7 +296,7 @@ func setupOrdersTest() (*Service, *fakeOrdUOW, *domain.Warehouse, *domain.Retail
 func TestOrdersCreateTransitionAndB2CFlow(t *testing.T) {
 	svc, u, wh, rp, prod := setupOrdersTest()
 	ctx := context.Background()
-	empID := uuid.New()
+	empID := u.addEmployee()
 
 	ord, err := svc.CreateOrder(ctx, CreateOrderDTO{
 		WarehouseID:   wh.ID,

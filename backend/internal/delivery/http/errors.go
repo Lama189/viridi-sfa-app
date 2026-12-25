@@ -46,6 +46,7 @@ var errorRules = []errorRule{
 	{domain.ErrUserAlreadyExists, http.StatusConflict, "User already exists"},
 	{domain.ErrInvalidPassword, http.StatusUnauthorized, "Invalid password"},
 	{domain.ErrUserNotActive, http.StatusForbidden, "User is not active"},
+	{domain.ErrClientHasOrders, http.StatusConflict, "Client has orders"},
 	{domain.ErrInvalidInviteCode, http.StatusBadRequest, "Invalid invite code"},
 	{domain.ErrMembershipNotFound, http.StatusNotFound, "Membership not found"},
 	{domain.ErrMembershipAlreadyExists, http.StatusConflict, "Membership already exists"},

@@ -45,6 +45,10 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 			return domain.ErrWarehouseInactive
 		}
 
+		if err := validateOrderCreator(ctx, u, dto.CreatedByID); err != nil {
+			return err
+		}
+
 		rp, err := u.RetailPoints().GetByID(ctx, dto.RetailPointID)
 		if err != nil {
 			return err
@@ -138,6 +142,31 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 	})
 	metrics.ObserveOperation("order", "create", start, err)
 	return toOutputOrderDTO(res), err
+}
+
+func validateOrderCreator(ctx context.Context, u uow.UnitOfWork, creatorID uuid.UUID) error {
+	client, err := u.Clients().GetByID(ctx, creatorID)
+	if err != nil {
+		return err
+	}
+	if client != nil {
+		if !client.IsActive {
+			return domain.ErrUserNotActive
+		}
+		return nil
+	}
+
+	employee, err := u.Employees().GetByID(ctx, creatorID)
+	if err != nil {
+		return err
+	}
+	if employee == nil {
+		return domain.ErrUserNotFound
+	}
+	if !employee.IsActive {
+		return domain.ErrUserNotActive
+	}
+	return nil
 }
 
 func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderOutputDTO, error) {

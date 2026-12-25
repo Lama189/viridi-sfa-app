@@ -25,9 +25,7 @@ func (h *OrderHandlers) CreateOrderByEmployee(w http.ResponseWriter, r *http.Req
 		writeError(w, domain.ErrValidation)
 		return
 	}
-	if req.CreatedByID == uuid.Nil && emp != nil {
-		req.CreatedByID = emp.ID
-	}
+	req.CreatedByID = emp.ID
 	o, err := h.svc.CreateOrder(r.Context(), req, domain.ActorEmployee)
 	if err != nil {
 		writeError(w, err)

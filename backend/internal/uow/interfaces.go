@@ -218,6 +218,7 @@ type OrderRepository interface {
 	GetByIDHydrated(ctx context.Context, id uuid.UUID) (*domain.Order, error)
 	List(ctx context.Context, statuses []domain.OrderStatus, limit, offset int) ([]*domain.Order, error)
 	ListByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
+	ExistsByCreator(ctx context.Context, creatorID uuid.UUID) (bool, error)
 	ListByRetailPoint(ctx context.Context, retailPointID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
 	ListByRetailPoints(ctx context.Context, retailPointIDs []uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
 	ListByPlannedVisit(ctx context.Context, plannedVisitID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)

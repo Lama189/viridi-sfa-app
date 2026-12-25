@@ -226,6 +226,15 @@ func (r *memMemberRepo) Exists(_ context.Context, rpID, clientID uuid.UUID) (boo
 	return false, nil
 }
 
+type memOrderRepo struct {
+	uow.OrderRepository
+	creators map[uuid.UUID]bool
+}
+
+func (r *memOrderRepo) ExistsByCreator(_ context.Context, creatorID uuid.UUID) (bool, error) {
+	return r.creators[creatorID], nil
+}
+
 type fakeUOW struct {
 	uow.UnitOfWork
 	emps    *memEmpRepo
@@ -233,12 +242,14 @@ type fakeUOW struct {
 	clients *memClientRepo
 	invites *memInviteRepo
 	members *memMemberRepo
+	orders  *memOrderRepo
 }
 
 func (f *fakeUOW) Employees() uow.EmployeeRepository             { return f.emps }
 func (f *fakeUOW) EmployeeDevices() uow.EmployeeDeviceRepository { return f.devs }
 func (f *fakeUOW) Clients() uow.ClientRepository                 { return f.clients }
 func (f *fakeUOW) InviteCodes() uow.InviteCodeRepository         { return f.invites }
+func (f *fakeUOW) Orders() uow.OrderRepository                   { return f.orders }
 func (f *fakeUOW) RetailPointMembers() uow.RetailPointMemberRepository {
 	return f.members
 }
@@ -260,6 +271,7 @@ func newTestAuthService() (*Service, *fakeUOW, *memAuthCache, *security.Utils) {
 		clients: &memClientRepo{byID: map[uuid.UUID]*domain.Client{}, byPhone: map[string]*domain.Client{}, byTG: map[int64]*domain.Client{}},
 		invites: &memInviteRepo{byHash: map[string]*domain.ClientInviteCode{}},
 		members: &memMemberRepo{},
+		orders:  &memOrderRepo{creators: map[uuid.UUID]bool{}},
 	}
 	cache := newMemAuthCache()
 	svc := NewService(&fakeMgr{u: u}, sec, "bot-token", slog.New(slog.NewTextHandler(io.Discard, nil))).
@@ -370,5 +382,31 @@ func TestClientJoinByInviteAndTelegramLookup(t *testing.T) {
 	found, memberRP, err := svc.GetClientWithMembershipByTelegramChatID(ctx, tgID)
 	if err != nil || found.ID != cl.ID || memberRP == nil || *memberRP != rpID {
 		t.Fatalf("unexpected telegram lookup: found=%+v rp=%v err=%v", found, memberRP, err)
+	}
+}
+
+func TestDeleteClientWithOrdersIsRejected(t *testing.T) {
+	svc, u, _, _ := newTestAuthService()
+	ctx := context.Background()
+
+	cl, err := svc.CreateClient(ctx, CreateClientDTO{Phone: "+998909998800", FullName: "Buyer"})
+	if err != nil {
+		t.Fatalf("create client failed: %v", err)
+	}
+
+	u.orders.creators[cl.ID] = true
+	if err := svc.DeleteClient(ctx, cl.ID); !errors.Is(err, domain.ErrClientHasOrders) {
+		t.Fatalf("expected ErrClientHasOrders, got %v", err)
+	}
+	if u.clients.byID[cl.ID] == nil {
+		t.Fatal("client with orders must not be deleted")
+	}
+
+	u.orders.creators[cl.ID] = false
+	if err := svc.DeleteClient(ctx, cl.ID); err != nil {
+		t.Fatalf("delete client without orders failed: %v", err)
+	}
+	if u.clients.byID[cl.ID] != nil {
+		t.Fatal("client without orders must be deleted")
 	}
 }

@@ -69,12 +69,13 @@ func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*d
 		       o.payment_provider, o.payment_ref, o.paid_at, o.total_amount, o.total_volume, o.created_at, o.updated_at,
 		       rp.id, rp.name, rp.address,
 		       w.id, w.name,
-		       c.id, c.full_name,
+		       COALESCE(c.id, e.id), COALESCE(c.full_name, e.full_name),
 		       vp.plan_date
 		FROM orders o
 		JOIN retail_points rp ON rp.id = o.retail_point_id
 		JOIN warehouses w ON w.id = o.warehouse_id
-		JOIN clients c ON c.id = o.created_by_id
+		LEFT JOIN clients c ON c.id = o.created_by_id
+		LEFT JOIN employees e ON e.id = o.created_by_id
 		LEFT JOIN visit_plans vp ON vp.id = o.planned_visit_id
 		WHERE o.id = $1`
 	var o domain.Order
@@ -82,7 +83,8 @@ func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*d
 	var payProvStr *string
 	var rp domain.RetailPointShort
 	var wh domain.WarehouseShort
-	var cl domain.UserShort
+	var creatorID *uuid.UUID
+	var creatorName *string
 	var planDate *time.Time
 	err := r.db.QueryRow(ctx, q, id).Scan(
 		&o.ID, &o.WarehouseID, &o.CreatedByID, &o.RetailPointID, &o.SourceVisitID,
@@ -90,7 +92,7 @@ func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*d
 		&payProvStr, &o.PaymentRef, &o.PaidAt, &o.TotalAmount, &o.TotalVolume, &o.CreatedAt, &o.UpdatedAt,
 		&rp.ID, &rp.Name, &rp.Address,
 		&wh.ID, &wh.Name,
-		&cl.ID, &cl.FullName,
+		&creatorID, &creatorName,
 		&planDate,
 	)
 	if err != nil {
@@ -108,7 +110,9 @@ func (r *OrderRepository) GetByIDHydrated(ctx context.Context, id uuid.UUID) (*d
 	}
 	o.RetailPoint = &rp
 	o.Warehouse = &wh
-	o.CreatedBy = &cl
+	if creatorID != nil && creatorName != nil {
+		o.CreatedBy = &domain.UserShort{ID: *creatorID, FullName: *creatorName}
+	}
 	o.PlannedDeliveryDate = planDate
 
 	items, err := NewOrderItemRepository(r.db).ListByOrder(ctx, o.ID)
@@ -143,6 +147,15 @@ func (r *OrderRepository) List(ctx context.Context, statuses []domain.OrderStatu
 
 func (r *OrderRepository) ListByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
 	return r.listByColumn(ctx, "created_by_id", clientID, statuses)
+}
+
+func (r *OrderRepository) ExistsByCreator(ctx context.Context, creatorID uuid.UUID) (bool, error) {
+	const q = `SELECT EXISTS(SELECT 1 FROM orders WHERE created_by_id = $1)`
+	var exists bool
+	if err := r.db.QueryRow(ctx, q, creatorID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check orders by creator: %w", err)
+	}
+	return exists, nil
 }
 
 func (r *OrderRepository) ListByRetailPoint(ctx context.Context, retailPointID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {

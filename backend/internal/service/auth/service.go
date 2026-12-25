@@ -588,6 +588,13 @@ func (s *Service) DeleteClient(ctx context.Context, id uuid.UUID) error {
 		if c == nil {
 			return domain.ErrUserNotFound
 		}
+		hasOrders, err := u.Orders().ExistsByCreator(ctx, id)
+		if err != nil {
+			return err
+		}
+		if hasOrders {
+			return domain.ErrClientHasOrders
+		}
 		return u.Clients().Delete(ctx, id)
 	})
 	if err == nil && s.cache != nil {

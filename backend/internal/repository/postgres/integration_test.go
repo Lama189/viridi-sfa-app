@@ -178,6 +178,9 @@ func TestIntegrationRetailOrdersPaymentsVisitsRepos(t *testing.T) {
 	item, _ := domain.NewOrderItem(ord.ID, prod.ID, 3, prod.Price, decimal.Zero)
 	_ = ord.AddItem(item)
 
+	clientOrd := domain.NewOrder(wh.ID, cl.ID, rp.ID, nil)
+	clientOrd.Status = domain.OrderStatusConfirmed
+
 	payTx := domain.NewPaymentTransaction(ord.ID, domain.PaymentProviderPayme, "ext-1", 1500000, domain.PaymeStateCreated, time.Now().UnixMilli())
 	outMsg := domain.NewOutboxMessage("order.created", domain.AggregateOrder, ord.ID, map[string]any{"order_id": ord.ID.String()}, time.Now().UTC())
 	notif := domain.NewNotification(emp.ID, "Order", "New order", "order.created", nil)
@@ -202,6 +205,7 @@ func TestIntegrationRetailOrdersPaymentsVisitsRepos(t *testing.T) {
 			func() error { return u.Warehouses().Add(ctx, wh) },
 			func() error { return u.Products().Add(ctx, prod) },
 			func() error { return u.Orders().Add(ctx, ord) },
+			func() error { return u.Orders().Add(ctx, clientOrd) },
 			func() error { return u.OrderItems().Add(ctx, item) },
 			func() error { return u.Payments().Add(ctx, payTx) },
 			func() error { return u.Outbox().Add(ctx, outMsg) },
@@ -229,6 +233,19 @@ func TestIntegrationRetailOrdersPaymentsVisitsRepos(t *testing.T) {
 		}
 		if hydrated, err := u.Orders().GetByIDHydrated(ctx, ord.ID); err != nil || hydrated == nil || len(hydrated.Items) != 1 {
 			t.Fatalf("GetByIDHydrated failed: %+v err=%v", hydrated, err)
+		} else if hydrated.CreatedBy == nil || hydrated.CreatedBy.ID != emp.ID || hydrated.CreatedBy.FullName != emp.FullName {
+			t.Fatalf("expected employee as order creator, got %+v", hydrated.CreatedBy)
+		}
+		if hydrated, err := u.Orders().GetByIDHydrated(ctx, clientOrd.ID); err != nil || hydrated == nil {
+			t.Fatalf("GetByIDHydrated for client order failed: %+v err=%v", hydrated, err)
+		} else if hydrated.CreatedBy == nil || hydrated.CreatedBy.ID != cl.ID || hydrated.CreatedBy.FullName != cl.FullName {
+			t.Fatalf("expected client as order creator, got %+v", hydrated.CreatedBy)
+		}
+		if exists, err := u.Orders().ExistsByCreator(ctx, cl.ID); err != nil || !exists {
+			t.Fatalf("ExistsByCreator for client with orders: got %v err=%v", exists, err)
+		}
+		if exists, err := u.Orders().ExistsByCreator(ctx, uuid.New()); err != nil || exists {
+			t.Fatalf("ExistsByCreator for unknown creator: got %v err=%v", exists, err)
 		}
 		if counts, err := u.Orders().GetCountsByStatus(ctx, &emp.ID); err != nil || counts[domain.OrderStatusPending] != 1 {
 			t.Fatalf("GetCountsByStatus failed: %+v err=%v", counts, err)

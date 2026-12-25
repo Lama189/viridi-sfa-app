@@ -1,6 +1,7 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -26,19 +27,36 @@ func NewVisitHandlers(visitsSvc *visits.Service, analyticsSvc *analytics.Service
 
 func (h *VisitHandlers) StartVisit(w http.ResponseWriter, r *http.Request) {
 	emp := getEmployee(r.Context())
-	var req struct {
-		RetailPointID uuid.UUID `json:"retail_point_id"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, domain.ErrValidation)
+	retailPointID, err := startVisitRetailPointID(r)
+	if err != nil {
+		writeError(w, err)
 		return
 	}
-	v, err := h.visitsSvc.StartVisit(r.Context(), emp.ID, req.RetailPointID)
+	v, err := h.visitsSvc.StartVisit(r.Context(), emp.ID, retailPointID)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, v)
+}
+
+// startVisitRetailPointID reads retail_point_id from the query string, as the mobile app sends it,
+// and falls back to the JSON body.
+func startVisitRetailPointID(r *http.Request) (uuid.UUID, error) {
+	if raw := r.URL.Query().Get("retail_point_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("%w: invalid retail_point_id", domain.ErrValidation)
+		}
+		return id, nil
+	}
+	var req struct {
+		RetailPointID uuid.UUID `json:"retail_point_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil || req.RetailPointID == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("%w: retail_point_id is required", domain.ErrValidation)
+	}
+	return req.RetailPointID, nil
 }
 
 func (h *VisitHandlers) FinishVisit(w http.ResponseWriter, r *http.Request) {

@@ -32,3 +32,24 @@ func TestValidateOrderAccess(t *testing.T) {
 		t.Fatalf("expected ErrVisitNotFound, got %v", err)
 	}
 }
+
+func TestB2CFinalizeStaysWithinReservation(t *testing.T) {
+	svc, u, wh, _, prod := setupOrdersTest()
+	ctx := context.Background()
+	first, second := uuid.New(), uuid.New()
+	for _, ref := range []uuid.UUID{first, second} {
+		if _, err := svc.B2CReserveStocks(ctx, wh.ID, ref, []B2CSKUItem{{SKU: "SKU-001", Quantity: 4}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tooMany := []B2CSKUItem{{SKU: "SKU-001", Quantity: 3}, {SKU: "SKU-001", Quantity: 3}}
+	if _, err := svc.B2CReleaseStocks(ctx, wh.ID, first, tooMany); !errors.Is(err, domain.ErrInvalidOrderState) {
+		t.Fatalf("expected release to be rejected, got %v", err)
+	}
+	if _, err := svc.B2CCommitStocks(ctx, wh.ID, first, tooMany); !errors.Is(err, domain.ErrInvalidOrderState) {
+		t.Fatalf("expected commit to be rejected, got %v", err)
+	}
+	if got := u.stocks.items[ordStockKey{wh.ID, prod.ID}].ReservedQuantity; got != 8 {
+		t.Fatalf("reservation must stay 8, got %d", got)
+	}
+}

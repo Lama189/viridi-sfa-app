@@ -769,9 +769,13 @@ func (s *Service) b2cFinalize(ctx context.Context, warehouseID, referenceID uuid
 			return err
 		}
 		hasReservation := false
+		reserved := make(map[uuid.UUID]int)
 		for _, tx := range existingTxs {
 			if tx.TransactionType == domain.StockTxReservation {
 				hasReservation = true
+				if tx.WarehouseID == warehouseID {
+					reserved[tx.ProductID] -= tx.QuantityDelta
+				}
 			}
 			if commit && tx.TransactionType == domain.StockTxSale {
 				res = &B2CStockOpResult{Status: "success", Message: "Already committed (idempotent request)", ReferenceID: referenceID, WarehouseID: warehouseID}
@@ -812,6 +816,10 @@ func (s *Service) b2cFinalize(ctx context.Context, warehouseID, referenceID uuid
 			if !ok {
 				return domain.ErrProductNotFound
 			}
+			if reserved[p.ID] < it.Quantity {
+				return fmt.Errorf("%w: '%s' exceeds the reservation of order '%s'", domain.ErrInvalidOrderState, it.SKU, referenceID)
+			}
+			reserved[p.ID] -= it.Quantity
 			batchItems = append(batchItems, catalog.StockBatchItemDTO{ProductID: p.ID, Quantity: it.Quantity})
 		}
 

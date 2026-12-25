@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
 	"github.com/go-chi/chi/v5"
@@ -35,6 +36,19 @@ func parseUUIDQuery(r *http.Request, name string) (*uuid.UUID, error) {
 		return nil, fmt.Errorf("%w: %s must be a UUID", domain.ErrValidation, name)
 	}
 	return &id, nil
+}
+
+func parseTimeQuery(r *http.Request, name string, fallback time.Time) (time.Time, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", time.DateTime, time.DateOnly} {
+		if t, err := time.ParseInLocation(layout, raw, domain.BusinessLocation); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("%w: %s must be a date or a date with time", domain.ErrValidation, name)
 }
 
 func parsePagination(r *http.Request) (limit, offset int, err error) {

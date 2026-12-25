@@ -453,27 +453,24 @@ func (h *VisitHandlers) EmployeeDashboard(w http.ResponseWriter, r *http.Request
 }
 
 func (h *VisitHandlers) DailyReport(w http.ResponseWriter, r *http.Request) {
-	var agentID *uuid.UUID
-	if s := r.URL.Query().Get("agent_id"); s != "" {
-		if id, err := uuid.Parse(s); err == nil {
-			agentID = &id
-		}
+	agentID, err := parseUUIDQuery(r, "agent_id")
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 	if emp := getEmployee(r.Context()); emp.Role == domain.EmployeeRoleAgent {
 		agentID = &emp.ID
 	}
-	now := time.Now().UTC()
-	dateFrom := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	dateTo := dateFrom.Add(24*time.Hour - time.Nanosecond)
-	if s := r.URL.Query().Get("date_from"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			dateFrom = t
-		}
+	today := domain.BusinessDay(time.Now())
+	dateFrom, err := parseTimeQuery(r, "date_from", today)
+	if err != nil {
+		writeError(w, err)
+		return
 	}
-	if s := r.URL.Query().Get("date_to"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			dateTo = t
-		}
+	dateTo, err := parseTimeQuery(r, "date_to", today.AddDate(0, 0, 1).Add(-time.Microsecond))
+	if err != nil {
+		writeError(w, err)
+		return
 	}
 	rep, err := h.analyticsSvc.GetAgentDailyReport(r.Context(), agentID, dateFrom, dateTo)
 	if err != nil {

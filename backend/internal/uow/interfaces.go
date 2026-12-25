@@ -123,6 +123,7 @@ type ProductRepository interface {
 	Add(ctx context.Context, product *domain.Product) error
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Product, error)
 	GetBySKU(ctx context.Context, sku string) (*domain.Product, error)
+	ExistsByName(ctx context.Context, name string) (bool, error)
 	ListBySKUs(ctx context.Context, skus []string) ([]*domain.Product, error)
 	ListByIDs(ctx context.Context, ids []uuid.UUID) ([]*domain.Product, error)
 	ListAll(ctx context.Context, onlyActive bool) ([]*domain.Product, error)

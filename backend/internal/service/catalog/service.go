@@ -236,6 +236,9 @@ func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*Pro
 		if !cat.IsActive {
 			return fmt.Errorf("%w: category is inactive", domain.ErrValidation)
 		}
+		if err := ensureProductNameFree(ctx, u, dto.Name); err != nil {
+			return err
+		}
 		if dto.SKU != nil && *dto.SKU != "" {
 			existing, err := u.Products().GetBySKU(ctx, *dto.SKU)
 			if err != nil {
@@ -258,6 +261,17 @@ func (s *Service) CreateProduct(ctx context.Context, dto CreateProductDTO) (*Pro
 	})
 	metrics.ObserveOperation("product", "create", start, err)
 	return toOutputProductDTO(res), err
+}
+
+func ensureProductNameFree(ctx context.Context, u uow.UnitOfWork, name string) error {
+	exists, err := u.Products().ExistsByName(ctx, name)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return fmt.Errorf("%w: product named '%s' already exists", domain.ErrValidation, name)
+	}
+	return nil
 }
 
 func (s *Service) GetProduct(ctx context.Context, id uuid.UUID) (*ProductOutputDTO, error) {
@@ -316,7 +330,10 @@ func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, dto UpdatePro
 			}
 			p.CategoryID = *dto.CategoryID
 		}
-		if dto.Name != nil {
+		if dto.Name != nil && *dto.Name != p.Name {
+			if err := ensureProductNameFree(ctx, u, *dto.Name); err != nil {
+				return err
+			}
 			p.Name = *dto.Name
 		}
 		if dto.SKU != nil {

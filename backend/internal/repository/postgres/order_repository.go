@@ -279,8 +279,8 @@ func (r *OrderRepository) GetStatisticsByEmployeeAndDate(ctx context.Context, em
 	const q = `
 		SELECT COUNT(o.id), COALESCE(SUM(o.total_amount), 0)
 		FROM orders o
-		JOIN retail_point_assignments rpa ON rpa.retail_point_id = o.retail_point_id
-		WHERE rpa.employee_id = $1 AND o.created_at::date = $2::date AND o.status != 'CANCELLED'`
+		JOIN visits v ON v.id = o.actual_visit_id
+		WHERE v.employee_id = $1 AND (v.started_at AT TIME ZONE 'Asia/Tashkent')::date = $2::date`
 	var count int
 	var amount decimal.Decimal
 	if err := r.db.QueryRow(ctx, q, employeeID, targetDate).Scan(&count, &amount); err != nil {

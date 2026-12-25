@@ -102,13 +102,17 @@ func TestIntegrationCatalogStocksAndAdvisoryLockRepos(t *testing.T) {
 	cat := domain.NewCategory("Beverages")
 	wh := domain.NewWarehouse("Main WH", nil)
 	sku := "INT-SKU-01"
-	media := domain.NewMediaFile("products", "a.jpg", "image/jpeg", 123, uuid.New(), nil, nil)
+	emp := domain.NewEmployee("+998901000005", "hash", "Admin", domain.EmployeeRoleAdmin)
+	media := domain.NewMediaFile("products", "a.jpg", "image/jpeg", 123, emp.ID, nil, nil)
 	prod := domain.NewProduct(cat.ID, "Juice", decimal.NewFromInt(15000), &sku, &media.ID, decimal.NewFromFloat(0.5), decimal.NewFromFloat(1.0), 12)
 	st, _ := domain.NewStock(wh.ID, prod.ID, 50, 0)
 	refID := uuid.New()
 	tx := domain.NewStockTransaction(wh.ID, prod.ID, 50, domain.StockTxReceipt, domain.StockRefReceipt, refID, domain.ActorSystem, nil)
 
 	err := mgr.Do(ctx, func(u uow.UnitOfWork) error {
+		if err := u.Employees().Add(ctx, emp); err != nil {
+			return err
+		}
 		if err := u.MediaObjects().Add(ctx, media); err != nil {
 			return err
 		}

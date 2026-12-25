@@ -61,6 +61,9 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 		if !rp.IsActive {
 			return domain.ErrRetailPointInactive
 		}
+		if err := validateOrderAccess(ctx, u, dto, actorType); err != nil {
+			return err
+		}
 
 		order := domain.NewOrder(dto.WarehouseID, dto.CreatedByID, dto.RetailPointID, dto.SourceVisitID)
 		if dto.PaymentMethod != nil && *dto.PaymentMethod != "" {
@@ -156,6 +159,39 @@ func validateOrderCreator(ctx context.Context, u uow.UnitOfWork, creatorID uuid.
 	}
 	if !employee.IsActive {
 		return domain.ErrUserNotActive
+	}
+	return nil
+}
+
+func validateOrderAccess(ctx context.Context, u uow.UnitOfWork, dto CreateOrderDTO, actorType domain.TransactionActorType) error {
+	if actorType == domain.ActorClient {
+		if dto.SourceVisitID != nil {
+			return domain.ErrForbidden
+		}
+		isMember, err := u.RetailPointMembers().Exists(ctx, dto.RetailPointID, dto.CreatedByID)
+		if err != nil {
+			return err
+		}
+		if !isMember {
+			return domain.ErrForbidden
+		}
+		return nil
+	}
+	if dto.SourceVisitID == nil {
+		return nil
+	}
+	visit, err := u.Visits().GetByID(ctx, *dto.SourceVisitID)
+	if err != nil {
+		return err
+	}
+	if visit == nil {
+		return domain.ErrVisitNotFound
+	}
+	if visit.EmployeeID != dto.CreatedByID {
+		return domain.ErrForbidden
+	}
+	if visit.RetailPointID != dto.RetailPointID {
+		return fmt.Errorf("%w: source visit does not match retail point", domain.ErrValidation)
 	}
 	return nil
 }

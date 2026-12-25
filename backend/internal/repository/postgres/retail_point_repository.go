@@ -195,7 +195,7 @@ func (r *RetailPointRepository) ListDebtors(ctx context.Context, employeeID *uui
 		WHERE %s
 		GROUP BY rp.id
 		HAVING COALESCE(SUM(vd.amount), 0) > 0
-		ORDER BY total_debt DESC
+		ORDER BY total_debt DESC, rp.id
 		LIMIT $%d OFFSET $%d`, strings.Join(conds, " AND "), idx, idx+1)
 	args = append(args, limit, offset)
 

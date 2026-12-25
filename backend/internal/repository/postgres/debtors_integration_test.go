@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
@@ -104,5 +105,57 @@ func TestIntegrationDebtorsWithDebts(t *testing.T) {
 	got := own[0].Debts[0]
 	if got.ID != debt1.ID || !got.Amount.Equal(newAmount) || got.Comment == nil || *got.Comment != comment {
 		t.Fatalf("unexpected debt after partial payment: %+v", got)
+	}
+}
+
+// The app loads debtors page by page, so points with equal debts need a fixed order.
+func TestIntegrationDebtorsPagesWithEqualDebts(t *testing.T) {
+	_, mgr := setupIntegrationDB(t)
+	ctx := context.Background()
+
+	emp := domain.NewEmployee("+998901000041", "hash", "Agent", domain.EmployeeRoleAgent)
+	err := mgr.Do(ctx, func(u uow.UnitOfWork) error {
+		if err := u.Employees().Add(ctx, emp); err != nil {
+			return err
+		}
+		for _, name := range []string{"A", "B", "C", "D", "E"} {
+			rp, err := domain.NewRetailPoint(name, "Tashkent", domain.ClientTypeB)
+			if err != nil {
+				return err
+			}
+			visit := domain.NewVisit(emp.ID, rp.ID)
+			debt, err := domain.NewVisitDebt(visit.ID, decimal.NewFromInt(100), nil)
+			if err != nil {
+				return err
+			}
+			if err := u.RetailPoints().Add(ctx, rp); err != nil {
+				return err
+			}
+			if err := u.Visits().Add(ctx, visit); err != nil {
+				return err
+			}
+			if err := u.VisitDebts().Add(ctx, debt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("insert data: %v", err)
+	}
+
+	svc := retail.NewService(mgr, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var ids []string
+	for offset := 0; offset < 6; offset += 2 {
+		page, err := svc.ListDebtors(ctx, nil, 2, offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range page {
+			ids = append(ids, d.RetailPoint.ID.String())
+		}
+	}
+	if len(ids) != 5 || !slices.IsSorted(ids) {
+		t.Fatalf("expected 5 points ordered by id, got %v", ids)
 	}
 }

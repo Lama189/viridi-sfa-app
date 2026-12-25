@@ -333,10 +333,19 @@ func (h *VisitHandlers) GenerateVisitPlanForEmployee(w http.ResponseWriter, r *h
 }
 
 func (h *VisitHandlers) GenerateRoutes(w http.ResponseWriter, r *http.Request) {
-	startStr := r.URL.Query().Get("start")
+	raw := r.URL.Query().Get("from")
+	if raw == "" {
+		raw = r.URL.Query().Get("start")
+	}
 	start := domain.RouteStartNextWeek
-	if startStr != "" {
-		start = domain.RouteGenerationStart(startStr)
+	if raw != "" {
+		start = domain.RouteGenerationStart(raw)
+	}
+	switch start {
+	case domain.RouteStartToday, domain.RouteStartTomorrow, domain.RouteStartNextWeek:
+	default:
+		writeError(w, fmt.Errorf("%w: from must be today, tomorrow or next_week", domain.ErrValidation))
+		return
 	}
 	if err := h.visitsSvc.GenerateRoutes(r.Context(), start); err != nil {
 		writeError(w, err)

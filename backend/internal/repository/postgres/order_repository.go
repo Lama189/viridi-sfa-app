@@ -163,9 +163,9 @@ func (r *OrderRepository) List(ctx context.Context, statuses []domain.OrderStatu
 		}
 		q += ` WHERE status::text = ANY($1)`
 		args = append(args, dbStatuses)
-		q += fmt.Sprintf(` ORDER BY created_at DESC LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2)
+		q += fmt.Sprintf(` ORDER BY created_at DESC, id LIMIT $%d OFFSET $%d`, len(args)+1, len(args)+2)
 	} else {
-		q += ` ORDER BY created_at DESC LIMIT $1 OFFSET $2`
+		q += ` ORDER BY created_at DESC, id LIMIT $1 OFFSET $2`
 	}
 	args = append(args, limit, offset)
 	return r.scanMany(r.db.Query(ctx, q, args...))

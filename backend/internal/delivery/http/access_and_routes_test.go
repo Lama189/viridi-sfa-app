@@ -61,11 +61,11 @@ func TestClearRoutesFromDate(t *testing.T) {
 	_, tok := addEmployeeWithToken(u, sec, "+998900000030", domain.EmployeeRoleAdmin)
 	const path = "/api/v1/visit-plans/clear-routes"
 
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := domain.BusinessDay(time.Now())
 	if rec := serveWithToken(h, http.MethodPost, path, tok); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
-	if len(u.plans.deletedFrom) != 1 || u.plans.deletedFrom[0] == nil || u.plans.deletedFrom[0].Before(today) {
+	if len(u.plans.deletedFrom) != 1 || u.plans.deletedFrom[0] == nil || !u.plans.deletedFrom[0].Equal(today) {
 		t.Fatalf("without from_date only plans from today must be deleted, got %v", u.plans.deletedFrom)
 	}
 

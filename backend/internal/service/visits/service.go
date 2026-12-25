@@ -2,7 +2,6 @@ package visits
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sort"
 	"time"
@@ -400,48 +399,10 @@ func (s *Service) ListVisitDebtsByRetailPoint(ctx context.Context, retailPointID
 func (s *Service) GenerateVisitPlanForEmployee(ctx context.Context, employeeID uuid.UUID, planDate time.Time) (*VisitPlanOutputDTO, error) {
 	var res *domain.VisitPlan
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
-		dateOnly := planDate.UTC().Truncate(24 * time.Hour)
-		existing, err := u.VisitPlans().GetByEmployeeAndDate(ctx, employeeID, dateOnly)
+		plan, err := rebuildPlan(ctx, u, employeeID, planDate.UTC().Truncate(24*time.Hour))
 		if err != nil {
 			return err
 		}
-		var plan *domain.VisitPlan
-		if existing != nil {
-			if err := u.VisitPlanItems().DeleteByPlan(ctx, existing.ID); err != nil {
-				return err
-			}
-			plan = existing
-			plan.Items = nil
-		} else {
-			plan = domain.NewVisitPlan(employeeID, dateOnly)
-			if err := u.VisitPlans().Add(ctx, plan); err != nil {
-				return err
-			}
-		}
-
-		// Go Weekday: Sunday=0..Saturday=6; Python Weekday: Monday=0..Sunday=6
-		pyWeekday := domain.Weekday((int(dateOnly.Weekday()) + 6) % 7)
-		points, err := u.RetailPoints().ListByEmployeeAndWeekday(ctx, employeeID, pyWeekday, true)
-		if err != nil {
-			return err
-		}
-		sort.Slice(points, func(i, j int) bool {
-			return points[i].Address < points[j].Address
-		})
-		items := make([]*domain.VisitPlanItem, 0, len(points))
-		for idx, pt := range points {
-			it, err := domain.NewVisitPlanItem(plan.ID, pt.ID, idx+1)
-			if err != nil {
-				return err
-			}
-			items = append(items, it)
-		}
-		if len(items) > 0 {
-			if err := u.VisitPlanItems().AddMany(ctx, items); err != nil {
-				return err
-			}
-		}
-		plan.Items = items
 		res = plan
 		return nil
 	})
@@ -558,38 +519,9 @@ func (s *Service) GenerateRoutes(ctx context.Context, start domain.RouteGenerati
 			}
 		}
 
-		startDate := resolveStartDate(start, time.Now().UTC())
-		for dayOffset := 0; dayOffset < 7; dayOffset++ {
-			planDate := startDate.AddDate(0, 0, dayOffset)
-			wd := domain.Weekday((int(planDate.Weekday()) + 6) % 7)
+		for _, planDate := range routeDates(start, time.Now().In(domain.BusinessLocation)) {
 			for _, agent := range assignedAgents {
-				existingPlan, err := u.VisitPlans().GetByEmployeeAndDate(ctx, agent.ID, planDate)
-				if err != nil {
-					return err
-				}
-				if existingPlan != nil {
-					continue
-				}
-				pointsForDay, err := u.RetailPoints().ListByEmployeeAndWeekday(ctx, agent.ID, wd, true)
-				if err != nil {
-					return err
-				}
-				if len(pointsForDay) == 0 {
-					continue
-				}
-				plan := domain.NewVisitPlan(agent.ID, planDate)
-				if err := u.VisitPlans().Add(ctx, plan); err != nil {
-					return err
-				}
-				items := make([]*domain.VisitPlanItem, 0, len(pointsForDay))
-				for idx, rp := range pointsForDay {
-					item, err := domain.NewVisitPlanItem(plan.ID, rp.ID, idx+1)
-					if err != nil {
-						return err
-					}
-					items = append(items, item)
-				}
-				if err := u.VisitPlanItems().AddMany(ctx, items); err != nil {
+				if _, err := rebuildPlan(ctx, u, agent.ID, planDate); err != nil {
 					return err
 				}
 			}
@@ -601,7 +533,7 @@ func (s *Service) GenerateRoutes(ctx context.Context, start domain.RouteGenerati
 
 func (s *Service) ClearRoutes(ctx context.Context, fromDate *time.Time) error {
 	if fromDate == nil {
-		today := time.Now().UTC().Truncate(24 * time.Hour)
+		today := domain.BusinessDay(time.Now())
 		fromDate = &today
 	}
 	return s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
@@ -641,37 +573,6 @@ func (s *Service) ClearRoutes(ctx context.Context, fromDate *time.Time) error {
 		}
 		return nil
 	})
-}
-
-func (s *Service) replanUnloadedOrders(ctx context.Context, u uow.UnitOfWork) error {
-	unloadedStatuses := []domain.OrderStatus{
-		domain.OrderStatusPending,
-		domain.OrderStatusConfirmed,
-		domain.OrderStatusAssemblyStarted,
-		domain.OrderStatusAssembled,
-	}
-	orders, err := u.Orders().List(ctx, unloadedStatuses, 1000, 0)
-	if err != nil {
-		return err
-	}
-	fromDate := time.Now().UTC().AddDate(0, 0, s.minDeliveryDaysOffs)
-	for _, o := range orders {
-		assignment, err := u.RetailPointAssignments().GetByRetailPointID(ctx, o.RetailPointID)
-		if err != nil || assignment == nil || assignment.EmployeeID == nil {
-			continue
-		}
-		plan, err := u.VisitPlans().FindNextPlanForRetailPoint(ctx, *assignment.EmployeeID, o.RetailPointID, fromDate)
-		if err != nil || plan == nil {
-			continue
-		}
-		if err := o.PlanDelivery(plan.ID); err != nil {
-			continue
-		}
-		if err := u.Orders().Update(ctx, o); err != nil {
-			return fmt.Errorf("update replanned order: %w", err)
-		}
-	}
-	return nil
 }
 
 func resolveStartDate(start domain.RouteGenerationStart, now time.Time) time.Time {

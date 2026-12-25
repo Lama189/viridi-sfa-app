@@ -59,11 +59,7 @@ func (h *OrderHandlers) ListOrders(w http.ResponseWriter, r *http.Request) {
 	if o, err := strconv.Atoi(r.URL.Query().Get("offset")); err == nil && o >= 0 {
 		offset = o
 	}
-	var statuses []domain.OrderStatus
-	for _, s := range r.URL.Query()["status"] {
-		statuses = append(statuses, domain.OrderStatus(s))
-	}
-	list, err := h.svc.ListOrders(r.Context(), statuses, limit, offset)
+	list, err := h.svc.ListOrders(r.Context(), parseOrderStatuses(r), limit, offset)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -73,11 +69,7 @@ func (h *OrderHandlers) ListOrders(w http.ResponseWriter, r *http.Request) {
 
 func (h *OrderHandlers) ListMyClientOrders(w http.ResponseWriter, r *http.Request) {
 	cl := getClient(r.Context())
-	var statuses []domain.OrderStatus
-	for _, s := range r.URL.Query()["status"] {
-		statuses = append(statuses, domain.OrderStatus(s))
-	}
-	list, err := h.svc.ListOrdersByClient(r.Context(), cl.ID, statuses)
+	list, err := h.svc.ListOrdersByClient(r.Context(), cl.ID, parseOrderStatuses(r))
 	if err != nil {
 		writeError(w, err)
 		return

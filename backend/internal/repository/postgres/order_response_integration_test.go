@@ -114,6 +114,12 @@ func TestIntegrationOrderResponsesAreHydrated(t *testing.T) {
 		list func() ([]*orders.OrderOutputDTO, error)
 	}{
 		{"all", 2, func() ([]*orders.OrderOutputDTO, error) { return svc.ListOrders(ctx, nil, 50, 0) }},
+		{"pending only", 2, func() ([]*orders.OrderOutputDTO, error) {
+			return svc.ListOrders(ctx, []domain.OrderStatus{domain.OrderStatusPending}, 50, 0)
+		}},
+		{"delivered only", 0, func() ([]*orders.OrderOutputDTO, error) {
+			return svc.ListOrders(ctx, []domain.OrderStatus{domain.OrderStatusDelivered}, 50, 0)
+		}},
 		{"by client", 1, func() ([]*orders.OrderOutputDTO, error) { return svc.ListOrdersByClient(ctx, client.ID, nil) }},
 		{"by retail point", 2, func() ([]*orders.OrderOutputDTO, error) { return svc.ListOrdersByRetailPoint(ctx, rp.ID, nil) }},
 		{"by client retail point", 2, func() ([]*orders.OrderOutputDTO, error) {

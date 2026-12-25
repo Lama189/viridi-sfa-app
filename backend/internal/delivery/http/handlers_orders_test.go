@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/Lama189/viridi-sfa-app/backend/internal/domain"
@@ -32,6 +33,7 @@ type httpOrderRepo struct {
 	uow.OrderRepository
 	added     []*domain.Order
 	hasOrders bool
+	statuses  []domain.OrderStatus
 }
 
 func (r *httpOrderRepo) Add(_ context.Context, o *domain.Order) error {
@@ -39,7 +41,12 @@ func (r *httpOrderRepo) Add(_ context.Context, o *domain.Order) error {
 	return nil
 }
 func (r *httpOrderRepo) Hydrate(_ context.Context, _ []*domain.Order) error { return nil }
-func (r *httpOrderRepo) List(_ context.Context, _ []domain.OrderStatus, _, _ int) ([]*domain.Order, error) {
+func (r *httpOrderRepo) List(_ context.Context, statuses []domain.OrderStatus, _, _ int) ([]*domain.Order, error) {
+	r.statuses = statuses
+	return nil, nil
+}
+func (r *httpOrderRepo) ListByClient(_ context.Context, _ uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error) {
+	r.statuses = statuses
 	return nil, nil
 }
 func (r *httpOrderRepo) ExistsByCreator(_ context.Context, _ uuid.UUID) (bool, error) {
@@ -102,5 +109,45 @@ func TestDeleteClientWithOrdersReturnsConflict(t *testing.T) {
 
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("expected 409, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestOrderListsFilterByStatuses(t *testing.T) {
+	h, u, sec := newTestRouter()
+	agent := domain.NewEmployee("+998900000012", "hash", "Agent", domain.EmployeeRoleAgent)
+	_ = u.emps.Add(context.Background(), agent)
+	agentTok, _ := sec.GenerateAccessToken(agent.ID.String(), map[string]any{"role": "agent", "user_type": "employee"})
+	var clientID uuid.UUID
+	for id := range u.clients.items {
+		clientID = id
+	}
+	clientTok, _ := sec.GenerateAccessToken(clientID.String(), map[string]any{"user_type": "client"})
+
+	for _, list := range []struct{ path, token string }{
+		{"/api/v1/orders", agentTok},
+		{"/api/v1/orders/client/my", clientTok},
+	} {
+		for _, tc := range []struct {
+			query string
+			want  []domain.OrderStatus
+		}{
+			{"", nil},
+			{"?statuses=pending", []domain.OrderStatus{domain.OrderStatusPending}},
+			{"?statuses=loaded&statuses=shipped", []domain.OrderStatus{domain.OrderStatusLoaded, domain.OrderStatusShipped}},
+			{"?status=delivered", []domain.OrderStatus{domain.OrderStatusDelivered}},
+		} {
+			t.Run(list.path+tc.query, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, list.path+tc.query, nil)
+				req.Header.Set("Authorization", "Bearer "+list.token)
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("expected 200, got %d body=%s", rec.Code, rec.Body.String())
+				}
+				if !slices.Equal(u.orders.statuses, tc.want) {
+					t.Fatalf("expected statuses %v, got %v", tc.want, u.orders.statuses)
+				}
+			})
+		}
 	}
 }

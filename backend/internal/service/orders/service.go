@@ -161,6 +161,14 @@ func validateOrderCreator(ctx context.Context, u uow.UnitOfWork, creatorID uuid.
 }
 
 func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderOutputDTO, error) {
+	return s.getOrder(ctx, id, nil)
+}
+
+func (s *Service) GetOrderForClient(ctx context.Context, id, clientID uuid.UUID) (*OrderOutputDTO, error) {
+	return s.getOrder(ctx, id, &clientID)
+}
+
+func (s *Service) getOrder(ctx context.Context, id uuid.UUID, clientID *uuid.UUID) (*OrderOutputDTO, error) {
 	var res *domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		o, err := u.Orders().GetByIDHydrated(ctx, id)
@@ -169,6 +177,11 @@ func (s *Service) GetOrder(ctx context.Context, id uuid.UUID) (*OrderOutputDTO, 
 		}
 		if o == nil {
 			return domain.ErrOrderNotFound
+		}
+		if clientID != nil {
+			if err := ensureClientAccess(ctx, u, o, *clientID); err != nil {
+				return err
+			}
 		}
 		res = o
 		return nil
@@ -280,7 +293,6 @@ func (s *Service) GetCountsByStatus(ctx context.Context) (map[domain.OrderStatus
 }
 
 func (s *Service) CancelOrderForClient(ctx context.Context, orderID, clientID uuid.UUID) (*OrderOutputDTO, error) {
-	var allowed bool
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		o, err := u.Orders().GetByID(ctx, orderID)
 		if err != nil {
@@ -289,24 +301,26 @@ func (s *Service) CancelOrderForClient(ctx context.Context, orderID, clientID uu
 		if o == nil {
 			return domain.ErrOrderNotFound
 		}
-		if o.CreatedByID == clientID {
-			allowed = true
-			return nil
-		}
-		exists, err := u.RetailPointMembers().Exists(ctx, o.RetailPointID, clientID)
-		if err != nil {
-			return err
-		}
-		allowed = exists
-		return nil
+		return ensureClientAccess(ctx, u, o, clientID)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if !allowed {
-		return nil, fmt.Errorf("forbidden: not your order")
-	}
 	return s.TransitionOrderStatus(ctx, orderID, clientID, "cancel", nil)
+}
+
+func ensureClientAccess(ctx context.Context, u uow.UnitOfWork, o *domain.Order, clientID uuid.UUID) error {
+	if o.CreatedByID == clientID {
+		return nil
+	}
+	isMember, err := u.RetailPointMembers().Exists(ctx, o.RetailPointID, clientID)
+	if err != nil {
+		return err
+	}
+	if !isMember {
+		return domain.ErrForbidden
+	}
+	return nil
 }
 
 func (s *Service) LoadTodayOrders(ctx context.Context, employeeID uuid.UUID) ([]*OrderOutputDTO, error) {

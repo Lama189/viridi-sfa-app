@@ -61,6 +61,11 @@ func (r *httpClientRepo) GetByTelegramChatID(_ context.Context, chatID int64) (*
 
 type httpMemberRepo struct {
 	uow.RetailPointMemberRepository
+	isMember bool
+}
+
+func (r *httpMemberRepo) Exists(_ context.Context, _, _ uuid.UUID) (bool, error) {
+	return r.isMember, nil
 }
 
 func (r *httpMemberRepo) GetByClientID(_ context.Context, _ uuid.UUID) ([]*domain.RetailPointMember, error) {

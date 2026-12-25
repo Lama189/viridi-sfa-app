@@ -83,7 +83,12 @@ func (h *OrderHandlers) GetOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	o, err := h.svc.GetOrder(r.Context(), id)
+	var o *orders.OrderOutputDTO
+	if cl := getClient(r.Context()); cl != nil {
+		o, err = h.svc.GetOrderForClient(r.Context(), id, cl.ID)
+	} else {
+		o, err = h.svc.GetOrder(r.Context(), id)
+	}
 	if err != nil {
 		writeError(w, err)
 		return

@@ -81,7 +81,7 @@ func (r *RetailPointRepository) FindExistingByIdentity(ctx context.Context, iden
 
 func (r *RetailPointRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.RetailPoint, error) {
 	q := `SELECT ` + retailPointCols + ` FROM retail_points rp WHERE rp.id = $1`
-	return r.scanOne(r.db.QueryRow(ctx, q, id))
+	return r.scanOne(ctx, r.db.QueryRow(ctx, q, id))
 }
 
 func (r *RetailPointRepository) GetDetailsByID(ctx context.Context, id uuid.UUID) (*domain.RetailPointDetails, error) {
@@ -121,7 +121,7 @@ func (r *RetailPointRepository) ListAll(ctx context.Context, onlyActive bool) ([
 		q += ` WHERE rp.is_active = TRUE`
 	}
 	q += ` ORDER BY rp.name ASC`
-	return r.scanMany(r.db.Query(ctx, q))
+	return r.queryMany(ctx, q)
 }
 
 func (r *RetailPointRepository) ListByEmployee(ctx context.Context, employeeID uuid.UUID, onlyActive bool) ([]*domain.RetailPoint, error) {
@@ -134,7 +134,7 @@ func (r *RetailPointRepository) ListByEmployee(ctx context.Context, employeeID u
 		q += ` AND rp.is_active = TRUE`
 	}
 	q += ` ORDER BY rp.name ASC`
-	return r.scanMany(r.db.Query(ctx, q, employeeID))
+	return r.queryMany(ctx, q, employeeID)
 }
 
 func (r *RetailPointRepository) ListByEmployeeAndWeekday(ctx context.Context, employeeID uuid.UUID, weekday domain.Weekday, onlyActive bool) ([]*domain.RetailPoint, error) {
@@ -148,7 +148,7 @@ func (r *RetailPointRepository) ListByEmployeeAndWeekday(ctx context.Context, em
 		q += ` AND rp.is_active = TRUE`
 	}
 	q += ` ORDER BY rp.name ASC`
-	return r.scanMany(r.db.Query(ctx, q, employeeID, int(weekday)))
+	return r.queryMany(ctx, q, employeeID, int(weekday))
 }
 
 func (r *RetailPointRepository) ListByEmployeeAndPlanDate(ctx context.Context, employeeID uuid.UUID, planDate time.Time, onlyActive bool) ([]*domain.RetailPoint, error) {
@@ -162,7 +162,7 @@ func (r *RetailPointRepository) ListByEmployeeAndPlanDate(ctx context.Context, e
 		q += ` AND rp.is_active = TRUE`
 	}
 	q += ` ORDER BY vpi."order" ASC`
-	return r.scanMany(r.db.Query(ctx, q, employeeID, planDate))
+	return r.queryMany(ctx, q, employeeID, planDate)
 }
 
 func (r *RetailPointRepository) ListPaginated(ctx context.Context, onlyActive bool, limit, offset int) ([]*domain.RetailPoint, error) {
@@ -171,7 +171,7 @@ func (r *RetailPointRepository) ListPaginated(ctx context.Context, onlyActive bo
 		q += ` WHERE rp.is_active = TRUE`
 	}
 	q += ` ORDER BY rp.name ASC, rp.id ASC LIMIT $1 OFFSET $2`
-	return r.scanMany(r.db.Query(ctx, q, limit, offset))
+	return r.queryMany(ctx, q, limit, offset)
 }
 
 func (r *RetailPointRepository) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*uow.RetailPointDebtor, error) {
@@ -272,7 +272,7 @@ func (r *RetailPointRepository) ListByIDs(ctx context.Context, ids []uuid.UUID) 
 		return nil, nil
 	}
 	q := `SELECT ` + retailPointCols + ` FROM retail_points rp WHERE rp.id = ANY($1)`
-	return r.scanMany(r.db.Query(ctx, q, ids))
+	return r.queryMany(ctx, q, ids)
 }
 
 func (r *RetailPointRepository) Update(ctx context.Context, rp *domain.RetailPoint) error {
@@ -304,7 +304,7 @@ func (r *RetailPointRepository) Delete(ctx context.Context, id uuid.UUID) error 
 	return nil
 }
 
-func (r *RetailPointRepository) scanOne(row pgx.Row) (*domain.RetailPoint, error) {
+func (r *RetailPointRepository) scanOne(ctx context.Context, row pgx.Row) (*domain.RetailPoint, error) {
 	var rp domain.RetailPoint
 	var ctStr string
 	err := row.Scan(
@@ -318,7 +318,53 @@ func (r *RetailPointRepository) scanOne(row pgx.Row) (*domain.RetailPoint, error
 		return nil, fmt.Errorf("scan retail point: %w", err)
 	}
 	rp.ClientType = domain.ClientType(ctStr)
+	if err := r.loadTotalDebts(ctx, []*domain.RetailPoint{&rp}); err != nil {
+		return nil, err
+	}
 	return &rp, nil
+}
+
+func (r *RetailPointRepository) queryMany(ctx context.Context, q string, args ...any) ([]*domain.RetailPoint, error) {
+	points, err := r.scanMany(r.db.Query(ctx, q, args...))
+	if err != nil {
+		return nil, err
+	}
+	if err := r.loadTotalDebts(ctx, points); err != nil {
+		return nil, err
+	}
+	return points, nil
+}
+
+func (r *RetailPointRepository) loadTotalDebts(ctx context.Context, points []*domain.RetailPoint) error {
+	if len(points) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(points))
+	byID := make(map[uuid.UUID]*domain.RetailPoint, len(points))
+	for _, p := range points {
+		ids = append(ids, p.ID)
+		byID[p.ID] = p
+	}
+	const q = `
+		SELECT v.retail_point_id, SUM(vd.amount)
+		FROM visit_debts vd
+		JOIN visits v ON v.id = vd.visit_id
+		WHERE v.retail_point_id = ANY($1)
+		GROUP BY v.retail_point_id`
+	rows, err := r.db.Query(ctx, q, ids)
+	if err != nil {
+		return fmt.Errorf("query retail point debts: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var total decimal.Decimal
+		if err := rows.Scan(&id, &total); err != nil {
+			return fmt.Errorf("scan retail point debt: %w", err)
+		}
+		byID[id].TotalDebt = total
+	}
+	return rows.Err()
 }
 
 func (r *RetailPointRepository) scanMany(rows pgx.Rows, err error) ([]*domain.RetailPoint, error) {

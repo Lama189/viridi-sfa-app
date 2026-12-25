@@ -216,6 +216,7 @@ type OrderRepository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.Order, error)
 	GetByIDForUpdate(ctx context.Context, id uuid.UUID) (*domain.Order, error)
 	GetByIDHydrated(ctx context.Context, id uuid.UUID) (*domain.Order, error)
+	Hydrate(ctx context.Context, orders []*domain.Order) error
 	List(ctx context.Context, statuses []domain.OrderStatus, limit, offset int) ([]*domain.Order, error)
 	ListByClient(ctx context.Context, clientID uuid.UUID, statuses []domain.OrderStatus) ([]*domain.Order, error)
 	ExistsByCreator(ctx context.Context, creatorID uuid.UUID) (bool, error)

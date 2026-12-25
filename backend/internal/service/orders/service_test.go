@@ -122,6 +122,12 @@ func (r *memOrdRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Order, er
 func (r *memOrdRepo) GetByIDHydrated(_ context.Context, id uuid.UUID) (*domain.Order, error) {
 	return r.items[id], nil
 }
+func (r *memOrdRepo) Hydrate(_ context.Context, orders []*domain.Order) error {
+	for _, o := range orders {
+		o.RetailPoint = &domain.RetailPointShort{ID: o.RetailPointID}
+	}
+	return nil
+}
 func (r *memOrdRepo) ListByClient(_ context.Context, cid uuid.UUID, _ []domain.OrderStatus) ([]*domain.Order, error) {
 	var out []*domain.Order
 	for _, o := range r.items {

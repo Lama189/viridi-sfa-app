@@ -129,7 +129,7 @@ func (s *Service) CreateOrder(ctx context.Context, dto CreateOrderDTO, actorType
 		}
 
 		res = order
-		return nil
+		return u.Orders().Hydrate(ctx, []*domain.Order{order})
 	})
 	metrics.ObserveOperation("order", "create", start, err)
 	return toOutputOrderDTO(res), err
@@ -180,8 +180,11 @@ func (s *Service) ListOrders(ctx context.Context, statuses []domain.OrderStatus,
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().List(ctx, statuses, limit, offset)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -193,8 +196,11 @@ func (s *Service) ListOrdersByClient(ctx context.Context, clientID uuid.UUID, st
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().ListByClient(ctx, clientID, statuses)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -206,8 +212,11 @@ func (s *Service) ListOrdersByRetailPoint(ctx context.Context, retailPointID uui
 	var res []*domain.Order
 	err := s.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		list, err := u.Orders().ListByRetailPoint(ctx, retailPointID, statuses)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -231,8 +240,11 @@ func (s *Service) ListOrdersByClientRetailPoint(ctx context.Context, clientID uu
 			rpIDs = append(rpIDs, m.RetailPointID)
 		}
 		list, err := u.Orders().ListByRetailPoints(ctx, rpIDs, statuses)
+		if err != nil {
+			return err
+		}
 		res = list
-		return err
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -309,7 +321,7 @@ func (s *Service) LoadTodayOrders(ctx context.Context, employeeID uuid.UUID) ([]
 			}
 		}
 		res = list
-		return nil
+		return u.Orders().Hydrate(ctx, list)
 	})
 	if err != nil {
 		return nil, err
@@ -429,7 +441,7 @@ func (s *Service) TransitionOrderStatus(
 			return err
 		}
 		res = o
-		return nil
+		return u.Orders().Hydrate(ctx, []*domain.Order{o})
 	})
 	metrics.ObserveOperation("order", action, start, err)
 	return toOutputOrderDTO(res), err

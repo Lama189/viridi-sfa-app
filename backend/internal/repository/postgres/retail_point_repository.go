@@ -225,7 +225,48 @@ func (r *RetailPointRepository) ListDebtors(ctx context.Context, employeeID *uui
 			DebtsCount:  debtsCount,
 		})
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list debtors: %w", err)
+	}
+	if err := r.loadDebts(ctx, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *RetailPointRepository) loadDebts(ctx context.Context, debtors []*uow.RetailPointDebtor) error {
+	if len(debtors) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(debtors))
+	byPoint := make(map[uuid.UUID]*uow.RetailPointDebtor, len(debtors))
+	for _, d := range debtors {
+		ids = append(ids, d.RetailPoint.ID)
+		byPoint[d.RetailPoint.ID] = d
+	}
+
+	const q = `
+		SELECT v.retail_point_id, vd.id, vd.visit_id, vd.amount, vd.comment, vd.created_at
+		FROM visit_debts vd
+		JOIN visits v ON v.id = vd.visit_id
+		WHERE v.retail_point_id = ANY($1)
+		ORDER BY vd.created_at DESC, vd.id`
+	rows, err := r.db.Query(ctx, q, ids)
+	if err != nil {
+		return fmt.Errorf("list debtors debts: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var pointID uuid.UUID
+		var debt domain.VisitDebt
+		if err := rows.Scan(&pointID, &debt.ID, &debt.VisitID, &debt.Amount, &debt.Comment, &debt.CreatedAt); err != nil {
+			return fmt.Errorf("scan debtor debt: %w", err)
+		}
+		debtor := byPoint[pointID]
+		debtor.Debts = append(debtor.Debts, &debt)
+	}
+	return rows.Err()
 }
 
 func (r *RetailPointRepository) ListByIDs(ctx context.Context, ids []uuid.UUID) ([]*domain.RetailPoint, error) {

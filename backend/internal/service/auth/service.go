@@ -279,7 +279,11 @@ func (s *Service) RefreshEmployeeToken(ctx context.Context, refreshToken string)
 		return nil, domain.ErrUnauthorized
 	}
 	if s.cache != nil {
-		if stored, _ := s.cache.GetRefreshToken(ctx, empID); stored != "" && stored != refreshToken {
+		stored, err := s.cache.GetRefreshToken(ctx, empID)
+		if err != nil {
+			return nil, err
+		}
+		if stored != refreshToken {
 			return nil, domain.ErrUnauthorized
 		}
 	}
@@ -677,7 +681,11 @@ func (s *Service) RefreshClientToken(ctx context.Context, refreshToken string) (
 		return nil, domain.ErrUnauthorized
 	}
 	if s.cache != nil {
-		if stored, _ := s.cache.GetRefreshToken(ctx, clientID); stored != "" && stored != refreshToken {
+		stored, err := s.cache.GetRefreshToken(ctx, clientID)
+		if err != nil {
+			return nil, err
+		}
+		if stored != refreshToken {
 			return nil, domain.ErrUnauthorized
 		}
 	}

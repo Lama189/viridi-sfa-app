@@ -334,6 +334,10 @@ func TestEmployeeAuthAndCacheLifecycle(t *testing.T) {
 	if _, err := svc.RefreshEmployeeToken(ctx, newPair.RefreshToken); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected ErrUnauthorized for rotated refresh token, got %v", err)
 	}
+	delete(cache.refresh, emp.ID)
+	if _, err := svc.RefreshEmployeeToken(ctx, newPair.RefreshToken); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized for a token missing in the cache, got %v", err)
+	}
 
 	// Devices
 	if _, err := svc.RegisterDevice(ctx, emp.ID, "fcm-token-1234567890", "android"); err != nil {

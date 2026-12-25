@@ -129,11 +129,11 @@ func (c *AuthCache) GetRefreshToken(ctx context.Context, userID uuid.UUID) (stri
 		return "", nil
 	}
 	tok, err := c.client.Get(ctx, fmt.Sprintf("refresh_token:%s", userID)).Result()
-	if err != nil {
-		if !errors.Is(err, goredis.Nil) && c.logger != nil {
-			c.logger.Warn("redis get refresh_token failed", slog.String("id", userID.String()), slog.Any("error", err))
-		}
+	if errors.Is(err, goredis.Nil) {
 		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get refresh token: %w", err)
 	}
 	return tok, nil
 }

@@ -177,7 +177,7 @@ func (r *RetailPointRepository) ListPaginated(ctx context.Context, employeeID uu
 }
 
 func (r *RetailPointRepository) ListDebtors(ctx context.Context, employeeID *uuid.UUID, limit, offset int) ([]*uow.RetailPointDebtor, error) {
-	var conds []string
+	conds := []string{"rp.is_active"}
 	var args []any
 	idx := 1
 
@@ -187,22 +187,18 @@ func (r *RetailPointRepository) ListDebtors(ctx context.Context, employeeID *uui
 		idx++
 	}
 
-	where := ""
-	if len(conds) > 0 {
-		where = "WHERE " + strings.Join(conds, " AND ")
-	}
-
 	q := fmt.Sprintf(`
-		SELECT rp.id, rp.name, rp.address, COALESCE(SUM(vd.amount), 0) AS total_debt, COUNT(vd.id) AS debts_count
+		SELECT rp.id, rp.name, rp.address, rp.contact_person, rp.phone_number, rp.latitude, rp.longitude,
+		       COALESCE(SUM(vd.amount), 0) AS total_debt, COUNT(vd.id) AS debts_count
 		FROM retail_points rp
 		JOIN visits v ON v.retail_point_id = rp.id
 		JOIN visit_debts vd ON vd.visit_id = v.id
 		LEFT JOIN retail_point_assignments rpa ON rpa.retail_point_id = rp.id
-		%s
-		GROUP BY rp.id, rp.name, rp.address
+		WHERE %s
+		GROUP BY rp.id
 		HAVING COALESCE(SUM(vd.amount), 0) > 0
 		ORDER BY total_debt DESC
-		LIMIT $%d OFFSET $%d`, where, idx, idx+1)
+		LIMIT $%d OFFSET $%d`, strings.Join(conds, " AND "), idx, idx+1)
 	args = append(args, limit, offset)
 
 	rows, err := r.db.Query(ctx, q, args...)
@@ -216,7 +212,11 @@ func (r *RetailPointRepository) ListDebtors(ctx context.Context, employeeID *uui
 		var short domain.RetailPointShort
 		var totalDebt decimal.Decimal
 		var debtsCount int
-		if err := rows.Scan(&short.ID, &short.Name, &short.Address, &totalDebt, &debtsCount); err != nil {
+		if err := rows.Scan(
+			&short.ID, &short.Name, &short.Address,
+			&short.ContactPerson, &short.PhoneNumber, &short.Latitude, &short.Longitude,
+			&totalDebt, &debtsCount,
+		); err != nil {
 			return nil, fmt.Errorf("scan debtor: %w", err)
 		}
 		result = append(result, &uow.RetailPointDebtor{

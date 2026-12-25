@@ -81,9 +81,17 @@ func (h *RetailHandlers) ListMyRetailPoints(w http.ResponseWriter, r *http.Reque
 
 func (h *RetailHandlers) ListDebtors(w http.ResponseWriter, r *http.Request) {
 	emp := getEmployee(r.Context())
-	var empID *uuid.UUID
-	if emp != nil && emp.Role == domain.EmployeeRoleAgent {
-		empID = &emp.ID
+	empID := &emp.ID
+	if emp.Role == domain.EmployeeRoleAdmin {
+		empID = nil
+		if s := r.URL.Query().Get("employee_id"); s != "" {
+			id, err := uuid.Parse(s)
+			if err != nil {
+				writeError(w, fmt.Errorf("%w: employee_id must be a UUID", domain.ErrValidation))
+				return
+			}
+			empID = &id
+		}
 	}
 	limit := 50
 	offset := 0

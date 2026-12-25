@@ -9,9 +9,13 @@ import (
 )
 
 type RetailPointShort struct {
-	ID      uuid.UUID `json:"id"`
-	Name    string    `json:"name"`
-	Address string    `json:"address"`
+	ID            uuid.UUID        `json:"id"`
+	Name          string           `json:"name"`
+	Address       string           `json:"address"`
+	ContactPerson *string          `json:"contact_person,omitempty"`
+	PhoneNumber   *string          `json:"phone_number,omitempty"`
+	Latitude      *decimal.Decimal `json:"latitude,omitempty"`
+	Longitude     *decimal.Decimal `json:"longitude,omitempty"`
 }
 
 type WarehouseShort struct {

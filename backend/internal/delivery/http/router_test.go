@@ -74,8 +74,14 @@ func (r *httpMemberRepo) GetByClientID(_ context.Context, _ uuid.UUID) ([]*domai
 
 type httpRPRepo struct {
 	uow.RetailPointRepository
-	items   []*domain.RetailPoint
-	deleted []uuid.UUID
+	items           []*domain.RetailPoint
+	deleted         []uuid.UUID
+	debtorsEmployee *uuid.UUID
+}
+
+func (r *httpRPRepo) ListDebtors(_ context.Context, employeeID *uuid.UUID, _, _ int) ([]*uow.RetailPointDebtor, error) {
+	r.debtorsEmployee = employeeID
+	return nil, nil
 }
 
 func (r *httpRPRepo) ListAll(_ context.Context, _ bool) ([]*domain.RetailPoint, error) {

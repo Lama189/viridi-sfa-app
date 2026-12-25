@@ -24,29 +24,36 @@ func TestIntegrationDebtorsWithDebts(t *testing.T) {
 	emp := domain.NewEmployee("+998901000040", "hash", "Agent", domain.EmployeeRoleAgent)
 	big, _ := domain.NewRetailPoint("Big", "Tashkent", domain.ClientTypeB)
 	small, _ := domain.NewRetailPoint("Small", "Samarkand", domain.ClientTypeB)
+	contact, phone := "Contact", "+998901112233"
+	lat, lon := decimal.NewFromFloat(41.3), decimal.NewFromFloat(69.2)
+	big.ContactPerson, big.PhoneNumber, big.Latitude, big.Longitude = &contact, &phone, &lat, &lon
+	closed, _ := domain.NewRetailPoint("Closed", "Nukus", domain.ClientTypeB)
+	closed.IsActive = false
 	clean, _ := domain.NewRetailPoint("Clean", "Bukhara", domain.ClientTypeB)
 	bigFirst, bigSecond, smallVisit := domain.NewVisit(emp.ID, big.ID), domain.NewVisit(emp.ID, big.ID), domain.NewVisit(emp.ID, small.ID)
+	closedVisit := domain.NewVisit(emp.ID, closed.ID)
 	comment := "for water"
 	debt1, _ := domain.NewVisitDebt(bigFirst.ID, decimal.NewFromInt(300), &comment)
 	debt2, _ := domain.NewVisitDebt(bigSecond.ID, decimal.NewFromInt(200), nil)
+	closedDebt, _ := domain.NewVisitDebt(closedVisit.ID, decimal.NewFromInt(900), nil)
 	debt3, _ := domain.NewVisitDebt(smallVisit.ID, decimal.NewFromInt(100), nil)
 
 	err := mgr.Do(ctx, func(u uow.UnitOfWork) error {
 		if err := u.Employees().Add(ctx, emp); err != nil {
 			return err
 		}
-		if err := u.RetailPoints().AddMany(ctx, []*domain.RetailPoint{big, small, clean}); err != nil {
+		if err := u.RetailPoints().AddMany(ctx, []*domain.RetailPoint{big, small, clean, closed}); err != nil {
 			return err
 		}
 		if err := u.RetailPointAssignments().Add(ctx, domain.NewRetailPointAssignment(big.ID, &emp.ID)); err != nil {
 			return err
 		}
-		for _, v := range []*domain.Visit{bigFirst, bigSecond, smallVisit} {
+		for _, v := range []*domain.Visit{bigFirst, bigSecond, smallVisit, closedVisit} {
 			if err := u.Visits().Add(ctx, v); err != nil {
 				return err
 			}
 		}
-		for _, d := range []*domain.VisitDebt{debt1, debt2, debt3} {
+		for _, d := range []*domain.VisitDebt{debt1, debt2, debt3, closedDebt} {
 			if err := u.VisitDebts().Add(ctx, d); err != nil {
 				return err
 			}
@@ -66,6 +73,11 @@ func TestIntegrationDebtorsWithDebts(t *testing.T) {
 	}
 	if len(all) != 2 || all[0].RetailPoint.ID != big.ID || all[1].RetailPoint.ID != small.ID {
 		t.Fatalf("unexpected debtors: %+v", all)
+	}
+	point := all[0].RetailPoint
+	if point.ContactPerson == nil || *point.ContactPerson != contact || point.PhoneNumber == nil || *point.PhoneNumber != phone ||
+		point.Latitude == nil || !point.Latitude.Equal(lat) || point.Longitude == nil || !point.Longitude.Equal(lon) {
+		t.Fatalf("contacts are missing: %+v", point)
 	}
 	if len(all[0].Debts) != 2 || all[0].DebtsCount != 2 {
 		t.Fatalf("expected 2 debts of the first point, got %+v", all[0])

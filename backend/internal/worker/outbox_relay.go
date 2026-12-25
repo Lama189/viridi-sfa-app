@@ -55,7 +55,8 @@ func (r *OutboxRelay) Run(ctx context.Context) error {
 }
 
 func (r *OutboxRelay) processBatch(ctx context.Context) error {
-	return r.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
+	var publishErr error
+	err := r.uowManager.Do(ctx, func(u uow.UnitOfWork) error {
 		msgs, err := u.Outbox().ListUnprocessed(ctx, r.cfg.BatchSize)
 		if err != nil {
 			return err
@@ -63,7 +64,8 @@ func (r *OutboxRelay) processBatch(ctx context.Context) error {
 		for _, msg := range msgs {
 			if err := r.publisher.Publish(ctx, msg); err != nil {
 				r.logger.Error("failed to publish outbox message", slog.String("id", msg.ID.String()), slog.Any("error", err))
-				return err
+				publishErr = err
+				return nil
 			}
 			if err := u.Outbox().MarkProcessed(ctx, msg.ID); err != nil {
 				return err
@@ -71,4 +73,8 @@ func (r *OutboxRelay) processBatch(ctx context.Context) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return publishErr
 }
